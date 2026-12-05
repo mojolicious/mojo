@@ -8,7 +8,8 @@ use Mojo::Collection;
 use Mojo::Exception;
 use Mojo::IOLoop;
 use Mojo::Promise;
-use Mojo::Util   qw(dumper random_bytes);
+use Mojo::File   qw(path);
+use Mojo::Util   qw(dumper encode random_bytes url_escape);
 use Time::HiRes  qw(gettimeofday tv_interval);
 use Scalar::Util qw(blessed weaken);
 
@@ -163,7 +164,27 @@ sub _fallbacks {
   return $c->render_maybe($bundled, %$options, handler => 'ep');
 }
 
-sub _file { _asset(shift, Mojo::Asset::File->new(path => shift)) }
+sub _file {
+  my ($c, $path, $options) = (shift, shift, shift // {});
+
+  # Relative path inside a directory (prevent path traversal)
+  if (defined(my $dir = $options->{directory})) {
+    my @parts = grep { length && $_ ne '.' } split /[\/\\]/, $path // '';
+    return $c->helpers->reply->not_found if !@parts || grep { $_ eq '..' || /\0/ } @parts;
+    $path = path($dir, @parts);
+    return $c->helpers->reply->not_found unless -f $path && -r _;
+  }
+
+  # Download (with ASCII fallback for older clients)
+  if (defined(my $name = $options->{download})) {
+    my $ascii = $name =~ s/[^\x20-\x7e]|["\\]/_/gr;
+    my $value = qq{attachment; filename="$ascii"};
+    $value .= q{; filename*=UTF-8''} . url_escape(encode 'UTF-8', $name) if $ascii ne $name;
+    $c->res->headers->content_disposition($value);
+  }
+
+  return _asset($c, Mojo::Asset::File->new(path => $path));
+}
 
 sub _flash {
   my $c = shift;
@@ -680,8 +701,10 @@ Render an exception response in the appropriate format by delegating to more spe
 =head2 reply->file
 
   $c->reply->file('/etc/passwd');
+  $c->reply->file('foo/bar.txt', {directory => '/home/sri/files'});
 
-Reply with a static file from an absolute path anywhere on the file system using L<Mojolicious/"static">.
+Reply with a static file from an absolute path anywhere on the file system, or a relative path inside a directory,
+using L<Mojolicious/"static">.
 
   # Longer version
   $c->reply->asset(Mojo::Asset::File->new(path => '/etc/passwd'));
@@ -692,6 +715,29 @@ Reply with a static file from an absolute path anywhere on the file system using
 
   # Serve file from a secret application directory
   $c->reply->file($c->app->home->child('secret', 'file.txt'));
+
+  # Safely serve file with a relative path from user input as a download
+  $c->reply->file($c->param('file'), {directory => '/home/sri/uploads', download => 'report.pdf'});
+
+These options are currently available:
+
+=over 2
+
+=item directory
+
+  directory => '/home/sri/uploads'
+
+Directory the file path is relative to, paths that would leave the directory or point to files that do not exist get
+rendered with L</"reply-E<gt>not_found">. Note that this option is B<EXPERIMENTAL> and might change without warning!
+
+=item download
+
+  download => 'report.pdf'
+
+Filename for a C<Content-Disposition> header that makes the browser download the file. Note that this option is
+B<EXPERIMENTAL> and might change without warning!
+
+=back
 
 =head2 reply->html_exception
 

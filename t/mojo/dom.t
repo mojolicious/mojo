@@ -3349,4 +3349,16 @@ subtest 'Unknown CSS selector' => sub {
   like $@, qr/Unknown CSS selector: p\[/, 'right error';
 };
 
+subtest 'Depth limit' => sub {
+  my $dom    = Mojo::DOM->new('<div>' x 600 . 'x' . '</div>' x 600);
+  my $depths = $dom->find('div')->map(sub { $_->ancestors->size })->sort(sub { $b <=> $a });
+  is $dom->find('div')->size,                                600, 'right number of elements';
+  is $depths->first,                                         511, 'deepest element is at the limit';
+  is $dom->find('div')->grep(sub { $_->text eq 'x' })->size, 1,   'text has been preserved';
+  is $dom->children->size,                                   1,   'one root element';
+
+  my $html = '<b>' x 5000 . '</i>' x 5000;
+  is(Mojo::DOM->new($html)->find('b')->size, 5000, 'right number of elements');
+};
+
 done_testing();

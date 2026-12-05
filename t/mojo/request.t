@@ -194,6 +194,42 @@ subtest 'Parse pipelined HTTP 1.1 messages exceeding leftover limit (chunked)' =
   is $req->body,                       'a' x 120000, 'right content';
 };
 
+subtest 'Parse HTTP 1.1 multipart request exceeding part limit' => sub {
+  local $ENV{MOJO_MAX_PARTS} = 3;
+  my $part = sub {"--x\x0d\x0aContent-Disposition: form-data; name=\"$_[0]\"\x0d\x0a\x0d\x0a$_[0]\x0d\x0a"};
+
+  subtest 'Within limit' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: multipart/form-data; boundary=x\x0d\x0a");
+    my $body = join('', map { $part->($_) } qw(a b c)) . "--x--\x0d\x0a";
+    $req->parse("Content-Length: @{[length $body]}\x0d\x0a\x0d\x0a$body");
+    ok $req->is_finished, 'request is finished';
+    is $req->error, undef, 'no error';
+    is_deeply $req->body_params->names, [qw(a b c)], 'right names';
+  };
+
+  subtest 'Exceeding limit' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: multipart/form-data; boundary=x\x0d\x0a");
+    my $body = join('', map { $part->($_) } qw(a b c d e)) . "--x--\x0d\x0a";
+    $req->parse("Content-Length: @{[length $body]}\x0d\x0a\x0d\x0a$body");
+    ok $req->is_finished,       'request is finished';
+    ok $req->is_limit_exceeded, 'limit is exceeded';
+    is $req->error->{message}, 'Maximum number of parts exceeded', 'right error';
+  };
+
+  subtest 'Nested multipart content shares the limit' => sub {
+    my $req    = Mojo::Message::Request->new;
+    my $nested = "--y\x0d\x0a\x0d\x0a1\x0d\x0a" x 3 . "--y--\x0d\x0a";
+    my $body   = "--x\x0d\x0aContent-Type: multipart/mixed; boundary=y\x0d\x0a\x0d\x0a$nested\x0d\x0a--x--\x0d\x0a";
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: multipart/form-data; boundary=x\x0d\x0a");
+    $req->parse("Content-Length: @{[length $body]}\x0d\x0a\x0d\x0a$body");
+    ok $req->is_finished,       'request is finished';
+    ok $req->is_limit_exceeded, 'limit is exceeded';
+    is $req->error->{message}, 'Maximum number of parts exceeded', 'right error';
+  };
+};
+
 subtest 'Parse HTTP 1.1 start-line, no headers and body' => sub {
   my $req = Mojo::Message::Request->new;
   $req->parse("GET / HTTP/1.1\x0d\x0a\x0d\x0a");
@@ -1087,6 +1123,18 @@ subtest 'Parse full HTTP 1.1 proxy connect request with basic authentication' =>
   is $req->url->host,       '127.0.0.1',           'right host';
   is $req->url->port,       '3000',                'right port';
   is $req->proxy->userinfo, 'Aladdin:open sesame', 'right proxy userinfo';
+};
+
+subtest 'Parse HTTP 1.1 request with unusual authentication' => sub {
+  my $parse = sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("GET / HTTP/1.1\x0d\x0aAuthorization: $_[0]\x0d\x0aContent-Length: 0\x0d\x0a\x0d\x0a");
+    return $req->url->to_abs->userinfo;
+  };
+  is $parse->('basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=='),         'Aladdin:open sesame', 'case-insensitive scheme';
+  is $parse->('BASIC  QWxhZGRpbjpvcGVuIHNlc2FtZQ=='),        'Aladdin:open sesame', 'case-insensitive scheme';
+  is $parse->('Bearer xBasic QWxhZGRpbjpvcGVuIHNlc2FtZQ=='), undef,                 'different scheme';
+  is $parse->('Bearer Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=='),  undef,                 'different scheme';
 };
 
 subtest 'Build minimal HTTP 1.1 request' => sub {

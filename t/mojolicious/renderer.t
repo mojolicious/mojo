@@ -103,6 +103,21 @@ is $c->res->headers->content_encoding, 'gzip',                    'right "Conten
 isnt $c->res->body,                    $output,                   'different string';
 is gunzip($c->res->body),              $output,                   'same string';
 
+# Compression (quality values)
+for my $accept ('deflate, GZIP;q=0.5', 'br,gzip ; q=1.0', ' gzip ') {
+  $c = $app->build_controller;
+  $c->req->headers->accept_encoding($accept);
+  $renderer->respond($c, $output, 'html');
+  is $c->res->headers->content_encoding, 'gzip', "compressed for $accept";
+}
+for my $accept ('gzip;q=0', 'gzip; q=0.000', 'x-gzip', 'gzip;q=abc', 'deflate') {
+  $c = $app->build_controller;
+  $c->req->headers->accept_encoding($accept);
+  $renderer->respond($c, $output, 'html');
+  ok !$c->res->headers->content_encoding, "not compressed for $accept";
+  is $c->res->body, $output, 'same string';
+}
+
 # Compression (disabled)
 $renderer->compress(0);
 $c = $app->build_controller;

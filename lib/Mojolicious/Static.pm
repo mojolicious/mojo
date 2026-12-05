@@ -91,12 +91,14 @@ sub is_fresh {
   my $match       = $req_headers->if_none_match;
   return undef unless (my $since = $req_headers->if_modified_since) || $match;
 
-  # If-None-Match
-  $etag //= $res_headers->etag // '';
-  return undef if $match && !grep { $_ eq $etag || "W/$_" eq $etag } map { trim($_) } split /,/, $match;
+  # If-None-Match (weak comparison, If-Modified-Since gets ignored)
+  if ($match) {
+    my $weak = ($etag // $res_headers->etag // '') =~ s!^W/!!r;
+    return !!grep { $_ eq '*' || s!^W/!!r eq $weak } map { trim($_) } split /,/, $match;
+  }
 
   # If-Modified-Since
-  return !!$match unless ($last //= $res_headers->last_modified) && $since;
+  return undef unless ($last //= $res_headers->last_modified) && $since;
   return _epoch($last) <= (_epoch($since) // 0);
 }
 

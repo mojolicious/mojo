@@ -530,10 +530,10 @@ $t->get_ok('/hello.txt' => {'If-None-Match' => $etag})
   ->content_is('');
 
 # Check weak If-None-Match against strong ETag
-$t->get_ok('/hello.txt' => {'If-None-Match' => qq{W/"$etag"}})
-  ->status_is(200)
+$t->get_ok('/hello.txt' => {'If-None-Match' => "W/$etag"})
+  ->status_is(304)
   ->header_is(Server => 'Mojolicious (Perl)')
-  ->content_like(qr/Hello Mojo from a development static file!/);
+  ->content_is('');
 
 # Check If-None-Match and If-Last-Modified
 $t->get_ok('/hello.txt' => {'If-None-Match' => $etag, 'If-Last-Modified' => $mtime})
@@ -547,11 +547,11 @@ $t->get_ok('/hello.txt' => {'If-None-Match' => '"123"', 'If-Modified-Since' => $
   ->header_is(Server => 'Mojolicious (Perl)')
   ->content_like(qr/Hello Mojo from a development static file!/);
 
-# Bad If-Modified-Since with correct If-None-Match
+# Bad If-Modified-Since with correct If-None-Match (If-Modified-Since gets ignored)
 $t->get_ok('/hello.txt' => {'If-Modified-Since' => Mojo::Date->new(23), 'If-None-Match' => $etag})
-  ->status_is(200)
+  ->status_is(304)
   ->header_is(Server => 'Mojolicious (Perl)')
-  ->content_like(qr/Hello Mojo from a development static file!/);
+  ->content_is('');
 
 # Embedded development static file
 $t->get_ok('/some/static/file.txt')

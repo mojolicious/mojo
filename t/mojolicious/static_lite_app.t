@@ -42,7 +42,36 @@ get '/file' => sub {
   $c->reply->file(curfile->sibling('templates2', '42.html.ep'));
 };
 
+get '/download/*name' => sub {
+  my $c = shift;
+  $c->reply->file($c->param('name'), {directory => curfile->sibling('templates2'), download => $c->param('as')});
+};
+
 my $t = Test::Mojo->new;
+
+subtest 'File from directory' => sub {
+  $t->get_ok('/download/42.html.ep')->status_is(200)->content_like(qr/The answer is/);
+  ok !$t->tx->res->headers->content_disposition, 'no "Content-Disposition" value';
+  $t->get_ok('/download/foo/yada.html.epl')->status_is(200);
+  $t->get_ok('/download/foo/../42.html.ep')->status_is(404);
+  $t->get_ok('/download/../templates2/42.html.ep')->status_is(404);
+  $t->get_ok('/download/..%2Fstatic_lite_app.t')->status_is(404);
+  $t->get_ok('/download/foo%5C..%5C..%5Cstatic_lite_app.t')->status_is(404);
+  $t->get_ok('/download/42.html.ep%00')->status_is(404);
+  $t->get_ok('/download/foo')->status_is(404);
+  $t->get_ok('/download/missing.txt')->status_is(404);
+  $t->get_ok('/download/%2Fetc%2Fpasswd')->status_is(404);
+};
+
+subtest 'File download' => sub {
+  $t->get_ok('/download/42.html.ep?as=answer.txt')
+    ->status_is(200)
+    ->header_is('Content-Disposition' => 'attachment; filename="answer.txt"')
+    ->content_like(qr/The answer is/);
+  $t->get_ok('/download/42.html.ep?as=ä "x".txt')
+    ->status_is(200)
+    ->header_is('Content-Disposition' => q{attachment; filename="_ _x_.txt"; filename*=UTF-8''%C3%A4%20%22x%22.txt});
+};
 
 subtest 'Freshness (Etag)' => sub {
   my $c = $t->app->build_controller;
@@ -55,13 +84,18 @@ subtest 'Freshness (Etag)' => sub {
   $c->req->headers->if_none_match('W/"abc"');
   ok $c->is_fresh, 'content is fresh (weak If-None-Match + weak ETag)';
   $c->res->headers->etag('"abc"');
-  ok !$c->is_fresh, 'content is not fresh (weak If-None-Match + strong ETag)';
-  $c->res->headers->etag('"abc"');
-  $c->req->headers->if_none_match('"fooie"', 'W/"abc"');
-  ok !$c->is_fresh, 'content is not fresh (multiple If-None-Match + strong ETag)';
+  ok $c->is_fresh, 'content is fresh (weak If-None-Match + strong ETag)';
+  $c->req->headers->if_none_match('W/"abcd"');
+  ok !$c->is_fresh, 'content is not fresh (weak If-None-Match + different strong ETag)';
+  $c->req->headers->if_none_match('"fooie", W/"abc"');
+  ok $c->is_fresh, 'content is fresh (multiple If-None-Match + strong ETag)';
   $c->res->headers->etag('W/"abc"');
-  $c->req->headers->if_none_match('W/"fooie"', '"abc"');
+  $c->req->headers->if_none_match('W/"fooie", "abc"');
   ok $c->is_fresh, 'content is fresh (multiple If-None-Match + weak ETag)';
+  $c->req->headers->if_none_match('W/"fooie", "bar"');
+  ok !$c->is_fresh, 'content is not fresh (multiple If-None-Match + weak ETag)';
+  $c->req->headers->if_none_match('*');
+  ok $c->is_fresh, 'content is fresh (wildcard If-None-Match)';
 };
 
 subtest 'Freshness (Last-Modified)' => sub {
@@ -85,6 +119,15 @@ subtest 'Freshness (Etag and Last-Modified)' => sub {
   ok !$c->is_fresh(last_modified => $date->epoch), 'content is stale';
   is $c->res->headers->etag,          undef,   'no "ETag" value';
   is $c->res->headers->last_modified, "$date", 'right "Last-Modified" value';
+
+  $c = $t->app->build_controller;
+  $c->req->headers->if_none_match('"abc"');
+  $c->req->headers->if_modified_since(Mojo::Date->new(22));
+  ok $c->is_fresh(etag => 'abc', last_modified => $date->epoch), 'If-Modified-Since is ignored';
+  $c = $t->app->build_controller;
+  $c->req->headers->if_none_match('"cba"');
+  $c->req->headers->if_modified_since($date);
+  ok !$c->is_fresh(etag => 'abc', last_modified => $date->epoch), 'If-Modified-Since is ignored';
 };
 
 subtest 'Freshness (multiple Etag values)' => sub {
@@ -263,7 +306,7 @@ subtest 'Fresh content' => sub {
     ->header_is(Server => 'Mojolicious (Perl)')
     ->header_is(ETag   => 'W/"abc"')
     ->content_is('I ♥ Mojolicious!');
-  $t->get_ok('/etag' => {'If-None-Match' => 'W/"abc"'})
+  $t->get_ok('/etag' => {'If-None-Match' => 'W/"abcd"'})
     ->status_is(200)
     ->header_is(Server => 'Mojolicious (Perl)')
     ->header_is(ETag   => '"abc"')
@@ -285,6 +328,11 @@ subtest 'Stale content' => sub {
     ->status_is(304)
     ->header_is(Server => 'Mojolicious (Perl)')
     ->header_is(ETag   => 'W/"abc"')
+    ->content_is('');
+  $t->get_ok('/etag' => {'If-None-Match' => 'W/"abc"'})
+    ->status_is(304)
+    ->header_is(Server => 'Mojolicious (Perl)')
+    ->header_is(ETag   => '"abc"')
     ->content_is('');
 };
 

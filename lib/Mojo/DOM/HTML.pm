@@ -3,7 +3,7 @@ use Mojo::Base -base;
 
 use Exporter     qw(import);
 use Mojo::Util   qw(html_attr_unescape html_unescape xml_escape);
-use Scalar::Util qw(weaken);
+use Scalar::Util qw(refaddr weaken);
 
 our @EXPORT_OK = ('tag_to_html');
 
@@ -87,6 +87,9 @@ my %BLOCK = map { $_ => 1 } (
   qw(thead title tr tt u ul xmp)
 );
 
+# Deeper elements are added as siblings (like in browsers), so deeply nested markup cannot make parsing quadratic
+my $MAX_DEPTH = 512;
+
 sub parse {
   my ($self, $html) = (shift, "$_[0]");
 
@@ -95,7 +98,7 @@ sub parse {
 
   my $xml     = $self->xml;
   my $current = my $tree = ['root'];
-  my %unclosed;
+  my (%unclosed, %depth);
   while ((my $offset = pos($html) // 0) < length $html) {
 
     # Text
@@ -171,7 +174,11 @@ sub parse {
 
         # "image" is an alias for "img"
         $tag = 'img' if !$xml && $tag eq 'image';
+
+        # Elements nested too deeply become siblings
+        $current = $current->[3] if ($depth{refaddr $current} // 0) >= $MAX_DEPTH;
         _start($tag, \%attrs, $xml, \$current);
+        $depth{refaddr $current} = ($depth{refaddr $current->[3]} // 0) + 1;
 
         # Element without end tag (self-closing)
         _end($tag, $xml, \$current) if !$xml && $EMPTY{$tag} || ($xml || !$BLOCK{$tag}) && $closing;

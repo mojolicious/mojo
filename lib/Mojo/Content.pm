@@ -2,7 +2,7 @@ package Mojo::Content;
 use Mojo::Base 'Mojo::EventEmitter';
 
 use Carp                qw(croak);
-use Compress::Raw::Zlib qw(WANT_GZIP Z_STREAM_END);
+use Compress::Raw::Zlib qw(WANT_GZIP Z_BUF_ERROR Z_OK Z_STREAM_END);
 use Mojo::Headers;
 use Mojo::SSE    qw(build_event parse_event);
 use Scalar::Util qw(looks_like_number);
@@ -191,11 +191,15 @@ sub _decompress {
   # No compression
   return $self->emit(read => $chunk) unless $self->auto_decompress && $self->is_compressed;
 
-  # Decompress
+  # Decompress (in small pieces to limit memory usage)
   $self->{post_buffer} .= $chunk;
-  my $gz     = $self->{gz} //= Compress::Raw::Zlib::Inflate->new(WindowBits => WANT_GZIP);
-  my $status = $gz->inflate(\$self->{post_buffer}, my $out);
-  $self->emit(read => $out) if defined $out;
+  my $gz = $self->{gz}
+    //= Compress::Raw::Zlib::Inflate->new(WindowBits => WANT_GZIP, LimitOutput => 1, Bufsize => 131072);
+  my ($status, $out);
+  do {
+    $status = $gz->inflate(\$self->{post_buffer}, $out);
+    $self->emit(read => $out) if length $out;
+  } while ($status == Z_OK || $status == Z_BUF_ERROR) && (length $self->{post_buffer} || length $out);
 
   # Replace Content-Encoding with Content-Length
   $self->headers->content_length($gz->total_out)->remove('Content-Encoding') if $status == Z_STREAM_END;

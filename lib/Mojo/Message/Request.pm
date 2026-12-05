@@ -147,7 +147,7 @@ sub query_params { shift->url->query }
 
 sub start_line_size { length shift->_start_line->{start_buffer} }
 
-sub _basic { $_[0] && $_[0] =~ /Basic (.+)$/ ? b64_decode $1 : undef }
+sub _basic { $_[0] && $_[0] =~ /^\s*Basic\s+(\S+)\s*$/i ? b64_decode $1 : undef }
 
 sub _parse_env {
   my ($self, $env) = @_;

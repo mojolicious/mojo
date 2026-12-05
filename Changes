@@ -1,5 +1,23 @@
 
 9.55  UNRELEASED
+  - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.
+  - Added EXPERIMENTAL directory and download options to reply->file helper in Mojolicious::Plugin::DefaultHelpers.
+  - Changed Mojolicious::Routes::Match to die on unknown route conditions, instead of silently not matching the route.
+  - Fixed a security issue in Mojo::DOM where deeply nested markup could make the HTML/XML parser block the event loop
+    for a very long time. Elements are now limited to 512 levels of nesting, deeper ones are added as siblings, like in
+    browsers.
+  - Fixed a security issue where small gzip compressed responses could exceed max_response_size in Mojo::UserAgent
+    after decompression.
+  - Fixed a security issue where multipart requests with many tiny parts could use large amounts of memory. The number
+    of parts is now limited to 1000 by default.
+  - Fixed a bug in Mojolicious::Static where If-Modified-Since was not ignored when If-None-Match was present, weak
+    ETags did not match strong ones, and "If-None-Match: *" was not supported.
+  - Fixed a bug in Mojo::Message::Request where the "Basic" authentication scheme was case-sensitive and matched
+    anywhere in the Authorization header.
+  - Fixed a bug in Mojolicious::Renderer and Mojolicious::Types where "q=0" values in Accept and Accept-Encoding headers
+    were treated as acceptable.
+  - Fixed a bug in Mojolicious::Routes where routes added, removed or renamed after the first lookup were not found by
+    url_for.
 
 9.54  2026-11-07
   - Fixed a bug in Mojo::Server::Daemon where destroying the server with active connections did not emit finish events

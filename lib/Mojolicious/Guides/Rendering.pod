@@ -354,6 +354,10 @@ L<Mojolicious::Plugin::DefaultHelpers/"reply-E<gt>file">.
     $c->reply->file('/etc/passwd');
   };
 
+  get '/uploads/*file' => sub ($c) {
+    $c->reply->file($c->param('file'), {directory => '/home/sri/uploads', download => 'report.pdf'});
+  };
+
   app->start;
 
 By default static files do not use a prefix and are simply served with a higher precedence than routes. This can be

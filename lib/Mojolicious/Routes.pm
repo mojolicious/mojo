@@ -323,7 +323,8 @@ Match routes with L</"match"> and dispatch with L</"continue">.
 
   my $route = $r->lookup('foo');
 
-Find route by name with L<Mojolicious::Routes::Route/"find"> and cache all results for future lookups.
+Find route by name with L<Mojolicious::Routes::Route/"find"> and cache all results for future lookups, until routes
+get added, removed or renamed.
 
 =head2 match
 

@@ -448,6 +448,20 @@ subtest 'Parse HTTP 1.1 gzip compressed response (garbage bytes exceeding limit)
   is $res->body,             '',                             'no content';
 };
 
+subtest 'Parse HTTP 1.1 gzip compressed response (decompressed content exceeding limit)' => sub {
+  my $compressed = gzip 'a' x 100000;
+  my $res        = Mojo::Message::Response->new;
+  $res->max_message_size(50000);
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Content-Length: @{[length $compressed]}\x0d\x0a");
+  $res->parse("Content-Encoding: gzip\x0d\x0a\x0d\x0a");
+  ok !$res->is_limit_exceeded, 'limit is not exceeded';
+  $res->parse($compressed);
+  ok $res->is_limit_exceeded, 'limit is exceeded';
+  ok $res->is_finished,       'response is finished';
+  is $res->error->{message}, 'Maximum message size exceeded', 'right error';
+};
+
 subtest 'Parse HTTP 1.1 chunked response' => sub {
   my $res = Mojo::Message::Response->new;
   $res->parse("HTTP/1.1 500 Internal Server Error\x0d\x0a");

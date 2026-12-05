@@ -3,7 +3,8 @@ use Mojo::Base 'Mojo::Content';
 
 use Mojo::Util qw(b64_encode);
 
-has parts => sub { [] };
+has max_parts => sub { $ENV{MOJO_MAX_PARTS} || 1000 };
+has parts     => sub { [] };
 
 sub body_contains {
   my ($self, $chunk) = @_;
@@ -132,8 +133,9 @@ sub _parse_multipart_boundary {
   if ((index $self->{multipart}, "\x0d\x0a--$boundary\x0d\x0a") == 0) {
     substr $self->{multipart}, 0, length($boundary) + 6, '';
 
-    # New part
-    my $part = Mojo::Content::Single->new(relaxed => 1);
+    # New part (nested multipart content shares the count)
+    ${$self->{part_count} //= \my $count}++;
+    my $part = Mojo::Content::Single->new(relaxed => 1, part_count => $self->{part_count});
     $self->emit(part => $part);
     push @{$self->parts}, $part;
     return !!($self->{multi_state} = 'multipart_body');
@@ -181,6 +183,9 @@ sub _read {
 
   # Check buffer size
   @$self{qw(state limit)} = ('finished', 1) if length($self->{multipart} // '') > $self->max_buffer_size;
+
+  # Check number of parts
+  @$self{qw(state limit too_many_parts)} = ('finished', 1, 1) if ${$self->{part_count} // \0} > $self->max_parts;
 }
 
 1;
@@ -223,6 +228,15 @@ Emitted when a new L<Mojo::Content::Single> part starts.
 =head1 ATTRIBUTES
 
 L<Mojo::Content::MultiPart> inherits all attributes from L<Mojo::Content> and implements the following new ones.
+
+=head2 max_parts
+
+  my $max = $multi->max_parts;
+  $multi  = $multi->max_parts(1024);
+
+Maximum number of content parts to parse, including those of nested multipart content, defaults to the value of the
+C<MOJO_MAX_PARTS> environment variable or C<1000>. Note that this attribute is B<EXPERIMENTAL> and might change without
+warning!
 
 =head2 parts
 

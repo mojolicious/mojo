@@ -237,7 +237,28 @@ subtest 'Cached lookup' => sub {
   is $r->lookup('fast'), $fast, 'fast route found';
   my $faster = $r->any('/faster')->name('fast');
   is $r->find('fast'),   $faster, 'faster route found';
-  is $r->lookup('fast'), $fast,   'fast route found';
+  is $r->lookup('fast'), $faster, 'faster route found';
+  $faster->name('fastest');
+  is $r->lookup('fastest'), $faster, 'renamed route found';
+  is $r->lookup('fast'),    $fast,   'fast route found';
+  $faster->remove;
+  is $r->lookup('fastest'), undef, 'removed route not found';
+  my $late = $r->any('/late')->name('late');
+  is $r->lookup('late'), $late, 'route added later found';
+};
+
+subtest 'Unknown condition' => sub {
+  my $r = Mojolicious::Routes->new;
+  $r->add_condition(known => sub {1});
+  $r->get('/known')->requires(known => 1)->to(n => 'known');
+  $r->get('/unknown')->requires(unknown => 1)->to(n => 'unknown');
+  my $c = Mojolicious::Controller->new;
+  my $m = Mojolicious::Routes::Match->new(root => $r);
+  $m->find($c => {method => 'GET', path => '/known'});
+  is_deeply $m->stack, [{n => 'known'}], 'right structure';
+  $m = Mojolicious::Routes::Match->new(root => $r);
+  eval { $m->find($c => {method => 'GET', path => '/unknown'}) };
+  like $@, qr/Condition "unknown" does not exist/, 'right error';
 };
 
 subtest 'Make sure stash stays clean' => sub {

@@ -82,6 +82,8 @@ subtest 'Prioritize' => sub {
   is_deeply $t->detect(' TEXT/HTML , text/plain;Q=0.9'),                     ['htm', 'html', 'txt'], 'right formats';
   is_deeply $t->detect('text/plain;q=0.5, text/xml, application/xml;q=0.1'), ['xml', 'txt', 'xml'],  'right formats';
   is_deeply $t->detect('application/json, text/javascript, */*; q=0.01'),    ['json'],               'right formats';
+  is_deeply $t->detect('application/json;q=0, text/plain'),                  ['txt'],                'right formats';
+  is_deeply $t->detect('text/plain; q=0.0'),                                 [],                     'no formats';
 };
 
 subtest 'File types' => sub {

@@ -147,6 +147,12 @@ This protection mechanism limits how much content the HTTP parser is allowed to 
 and multipart messages. The limit is around 256KiB by default, you can use the attribute
 L<Mojo::Content/"max_buffer_size"> or C<MOJO_MAX_BUFFER_SIZE> environment variable to change this value.
 
+=head2 What does the error "Maximum number of parts exceeded" mean?
+
+This protection mechanism limits how many parts the HTTP parser is allowed to parse for multipart messages, since
+every part uses a lot more memory than its size on the wire. The limit is 1000 by default, you can use the attribute
+L<Mojo::Content::MultiPart/"max_parts"> or C<MOJO_MAX_PARTS> environment variable to change this value.
+
 =head2 What does "Your secret passphrase needs to be changed" mean?
 
 L<Mojolicious> uses secret passphrases for security features such as signed cookies. It defaults to using

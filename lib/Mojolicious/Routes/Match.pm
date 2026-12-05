@@ -1,6 +1,7 @@
 package Mojolicious::Routes::Match;
 use Mojo::Base -base;
 
+use Carp qw(croak);
 use Mojo::Util;
 
 has [qw(endpoint root)];
@@ -50,7 +51,7 @@ sub _match {
   if (my $over = $r->requires) {
     my $conditions = $self->{conditions} ||= $self->root->conditions;
     for (my $i = 0; $i < @$over; $i += 2) {
-      return undef unless my $condition = $conditions->{$over->[$i]};
+      my $condition = $conditions->{$over->[$i]} or croak qq{Condition "$over->[$i]" does not exist};
       return undef if !$condition->($r, $c, $captures, $over->[$i + 1]);
     }
   }

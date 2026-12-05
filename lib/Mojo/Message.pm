@@ -158,12 +158,17 @@ sub parse {
   my $state = $self->{state} // '';
   $self->content($self->content->parse(delete $self->{buffer})) if $state eq 'content' || $state eq 'finished';
 
-  # Check message size
+  # Check message size (including decompressed content)
   my $max = $self->max_message_size;
-  return $self->_limit('Maximum message size exceeded') if $max && $max < $self->{raw_size};
+  my $gz  = $self->content->{gz};
+  return $self->_limit('Maximum message size exceeded')
+    if $max && ($max < $self->{raw_size} || $gz && $max < $gz->total_out);
 
   # Check header size
   return $self->_limit('Maximum header size exceeded') if $self->headers->is_limit_exceeded;
+
+  # Check number of parts
+  return $self->_limit('Maximum number of parts exceeded') if $self->content->{too_many_parts};
 
   # Check buffer size
   return $self->_limit('Maximum buffer size exceeded') if $self->content->is_limit_exceeded;
@@ -362,7 +367,8 @@ Maximum start-line size in bytes, defaults to the value of the C<MOJO_MAX_LINE_S
   $msg     = $msg->max_message_size(1024);
 
 Maximum message size in bytes, defaults to the value of the C<MOJO_MAX_MESSAGE_SIZE> environment variable or
-C<16777216> (16MiB). Setting the value to C<0> will allow messages of indefinite size.
+C<16777216> (16MiB). Setting the value to C<0> will allow messages of indefinite size. Note that this limit also applies
+to the decompressed size of compressed content.
 
 =head2 version
 
@@ -547,8 +553,8 @@ Check if message parser/generator is finished.
 
   my $bool = $msg->is_limit_exceeded;
 
-Check if message has exceeded L</"max_line_size">, L</"max_message_size">, L<Mojo::Content/"max_buffer_size"> or
-L<Mojo::Headers/"max_line_size">.
+Check if message has exceeded L</"max_line_size">, L</"max_message_size">, L<Mojo::Content/"max_buffer_size">,
+L<Mojo::Content::MultiPart/"max_parts"> or L<Mojo::Headers/"max_line_size">.
 
 =head2 json
 

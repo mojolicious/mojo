@@ -1,5 +1,5 @@
 
-9.55  UNRELEASED
+9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.
   - Added EXPERIMENTAL directory and download options to reply->file helper in Mojolicious::Plugin::DefaultHelpers.
   - Changed Mojolicious::Routes::Match to die on unknown route conditions, instead of silently not matching the route.

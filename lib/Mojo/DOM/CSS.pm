@@ -8,6 +8,10 @@ use constant DEBUG => $ENV{MOJO_DOM_CSS_DEBUG} || 0;
 
 has 'tree';
 
+# Sibling positions, collected once per parent for the duration of a selection, so selectors like "p + p" or
+# ":nth-child()" do not have to collect them again for every element (which would be quadratic)
+our $SIBLINGS;
+
 my $ESCAPE_RE = qr/\\[^0-9a-fA-F]|\\[0-9a-fA-F]{1,6}/;
 my $ATTR_RE   = qr/
   \[
@@ -23,6 +27,7 @@ my $ATTR_RE   = qr/
 sub matches {
   my $tree = shift->tree;
   return undef if $tree->[0] ne 'tag';
+  local $SIBLINGS = $SIBLINGS // {};
   return _match(_compile(@_), $tree, $tree, _root($tree));
 }
 
@@ -123,6 +128,17 @@ sub _compile {
   return $group;
 }
 
+sub _earliest {
+  my %earliest;
+  for my $node (@{shift()}) {
+    next if $node->[0] eq 'root' || !$node->[3];
+    my (undef, $index) = _position($node);
+    my $first = $earliest{$node->[3]};
+    $earliest{$node->[3]} = [$node, $index] if !$first || $index < $first->[1];
+  }
+  return map { $_->[0] } values %earliest;
+}
+
 sub _equation {
   return [0, 0] unless my $equation = shift;
 
@@ -163,8 +179,10 @@ sub _evaluate_one {
     my $next       = shift @parts;
     return () unless ref $next;
 
+    # The following siblings of a node include those of all later siblings, so for "~" only the earliest node of
+    # every parent needs to be expanded, otherwise "p ~ p" would be quadratic
     my (%seen, @new);
-    for my $node (@candidates) {
+    for my $node ($combinator eq '~' ? _earliest(\@candidates) : @candidates) {
       for my $cand (_step_forward($combinator, $node)) {
         next if $seen{$cand}++;
         push @new, $cand if _selector($next, $cand, $tree, $scope);
@@ -279,20 +297,15 @@ sub _pc {
 
   # ":only-child" or ":only-of-type"
   if ($class eq 'only-child' || $class eq 'only-of-type') {
-    my $type = $class eq 'only-of-type' ? $current->[1] : undef;
-    $_ ne $current and return undef for @{_siblings($current, $type)};
-    return 1;
+    my ($siblings) = _position($current, $class eq 'only-of-type' ? $current->[1] : undef);
+    return @$siblings == 1;
   }
 
   # ":nth-child", ":nth-last-child", ":nth-of-type" or ":nth-last-of-type"
   if (ref $args) {
-    my $type     = $class eq 'nth-of-type' || $class eq 'nth-last-of-type' ? $current->[1] : undef;
-    my @siblings = @{_siblings($current, $type)};
-    my $index;
-    for my $i (0 .. $#siblings) {
-      $index = $i, last if $siblings[$i] eq $current;
-    }
-    $index = $#siblings - $index if $class eq 'nth-last-child' || $class eq 'nth-last-of-type';
+    my $type = $class eq 'nth-of-type' || $class eq 'nth-last-of-type' ? $current->[1] : undef;
+    my ($siblings, $index) = _position($current, $type);
+    $index = $#$siblings - $index if $class eq 'nth-last-child' || $class eq 'nth-last-of-type';
     $index++;
 
     my $delta = $index - $args->[1];
@@ -304,6 +317,22 @@ sub _pc {
   return undef;
 }
 
+sub _position {
+  my ($current, $type) = @_;
+
+  # Generated tags have no parent
+  return ([$current], 0) unless my $parent = $current->[3];
+  my $group = $SIBLINGS->{"$parent:" . ($type // '')} //= do {
+    my @siblings = grep { $_->[0] eq 'tag' } @$parent[($parent->[0] eq 'root' ? 1 : 4) .. $#$parent];
+    @siblings = grep { $type eq $_->[1] } @siblings if defined $type;
+    my %index;
+    @index{@siblings} = (0 .. $#siblings);
+    [\@siblings, \%index];
+  };
+
+  return ($group->[0], $group->[1]{$current});
+}
+
 sub _root {
   my $tree = shift;
   $tree = $tree->[3] while $tree->[0] ne 'root';
@@ -312,6 +341,7 @@ sub _root {
 
 sub _select {
   my ($one, $scope, $group) = @_;
+  local $SIBLINGS = $SIBLINGS // {};
 
   # Scoped selectors require the whole tree to be searched
   my $tree = $scope;
@@ -369,14 +399,6 @@ sub _selector {
   return 1;
 }
 
-sub _siblings {
-  my ($current, $type) = @_;
-  my $parent   = $current->[3];
-  my @siblings = grep { $_->[0] eq 'tag' } @$parent[($parent->[0] eq 'root' ? 1 : 4) .. $#$parent];
-  @siblings = grep { $type eq $_->[1] } @siblings if defined $type;
-  return \@siblings;
-}
-
 sub _step_back {
   my ($combinator, $node, $scope) = @_;
 
@@ -392,12 +414,8 @@ sub _step_back {
 
   # "~" (preceding siblings) and "+" (immediately preceding)
   return () if $node->[0] eq 'root';
-  my @prev;
-  for my $sib (@{_siblings($node)}) {
-    last if $sib eq $node;
-    push @prev, $sib;
-  }
-  return $combinator eq '+' ? ($prev[-1] || ()) : @prev;
+  my ($siblings, $index) = _position($node);
+  return $combinator eq '+' ? ($index ? $siblings->[$index - 1] : ()) : @$siblings[0 .. $index - 1];
 }
 
 sub _step_forward {
@@ -411,12 +429,8 @@ sub _step_forward {
 
   # "~" (following siblings) and "+" (immediately following)
   return () if $node->[0] eq 'root';
-  my (@next, $found);
-  for my $sib (@{_siblings($node)}) {
-    push @next, $sib if $found;
-    $found = 1 if $sib eq $node;
-  }
-  return $combinator eq '+' ? ($next[0] || ()) : @next;
+  my ($siblings, $index) = _position($node);
+  return $combinator eq '+' ? ($siblings->[$index + 1] // ()) : @$siblings[$index + 1 .. $#$siblings];
 }
 
 sub _unescape {

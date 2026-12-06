@@ -126,7 +126,7 @@ subtest 'Cache' => sub {
   is $c->match->stack->[0]{controller}, 'foo',  'right value';
   is $c->match->stack->[0]{action},     'home', 'right value';
   ok $c->render_called, 'rendered';
-  my $cache = $d->cache->get('GET:/:0');
+  my $cache = $d->cache->get('0:3:GET:/');
   ok $cache, 'route has been cached';
   $c = $app->build_controller;
   $c->req->method('GET');
@@ -146,7 +146,23 @@ subtest 'Cache' => sub {
   is $c->match->stack->[0]{controller}, 'foo',  'right value';
   is $c->match->stack->[0]{action},     'home', 'right value';
   ok $c->render_called, 'rendered';
-  is_deeply $d->cache->get('GET:/:0'), $cache, 'cached route has been reused';
+  is_deeply $d->cache->get('0:3:GET:/'), $cache, 'cached route has been reused';
+};
+
+subtest 'Cache with method override' => sub {
+  my $r = Mojolicious->new->routes;
+  $r->any('/y')->to(x => 'y');
+  $r->get('/*all')->to(x => 'all');
+  my $c = $app->build_controller;
+  $c->req->method('POST');
+  $c->req->url->parse('/y?_method=GET:/X');
+  $r->match($c);
+  is $c->match->endpoint->to->{x}, 'y', 'right route';
+  $c = $app->build_controller;
+  $c->req->method('GET');
+  $c->req->url->parse('/X:/y');
+  $r->match($c);
+  is $c->match->endpoint->to->{x}, 'all', 'right route';
 };
 
 subtest '404 clean stash' => sub {

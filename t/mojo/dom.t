@@ -3119,6 +3119,14 @@ subtest 'Generate tags' => sub {
   is tag_to_html('div', id => 'foo', 'bar'), '<div id="foo">bar</div>', 'right result';
 };
 
+subtest 'Generated tags with sibling selectors' => sub {
+  my $dom = Mojo::DOM->new_tag('i');
+  is $dom->find('i:only-child')->size,   1, 'right number of elements';
+  is $dom->find('i:nth-child(1)')->size, 1, 'right number of elements';
+  is $dom->find('i:last-of-type')->size, 1, 'right number of elements';
+  is $dom->find('i + i, i ~ i')->size,   0, 'no elements';
+};
+
 subtest 'Generate selector' => sub {
   my $dom = Mojo::DOM->new(<<EOF);
 <html>

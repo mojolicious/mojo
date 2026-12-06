@@ -206,9 +206,17 @@ subtest 'Partial static file, no start' => sub {
     ->status_is(206)
     ->header_is(Server           => 'Mojolicious (Perl)')
     ->header_is('Accept-Ranges'  => 'bytes')
-    ->header_is('Content-Length' => 9)
-    ->header_is('Content-Range'  => 'bytes 0-8/31')
-    ->content_is('Hello Moj');
+    ->header_is('Content-Length' => 8)
+    ->header_is('Content-Range'  => 'bytes 23-30/31')
+    ->content_is("c file!\n");
+};
+
+subtest 'Partial static file, suffix bigger than file' => sub {
+  $t->get_ok('/hello.txt' => {Range => 'bytes=-300'})
+    ->status_is(206)
+    ->header_is('Content-Length' => 31)
+    ->header_is('Content-Range'  => 'bytes 0-30/31')
+    ->content_is("Hello Mojo from a static file!\n");
 };
 
 subtest 'Partial static file, starting at first byte' => sub {
@@ -226,7 +234,18 @@ subtest 'Partial static file, invalid range' => sub {
     ->status_is(416)
     ->header_is(Server          => 'Mojolicious (Perl)')
     ->header_is('Accept-Ranges' => 'bytes')
+    ->header_is('Content-Range' => 'bytes */31')
     ->content_is('');
+  $t->get_ok('/hello.txt' => {Range => 'bytes=31-'})->status_is(416)->header_is('Content-Range' => 'bytes */31');
+};
+
+subtest 'Partial static file, ranges that cannot be parsed are ignored' => sub {
+  $t->get_ok('/hello.txt' => {Range => 'bytes=-'})
+    ->status_is(200)
+    ->header_is('Content-Length' => 31)
+    ->header_exists_not('Content-Range')
+    ->content_is("Hello Mojo from a static file!\n");
+  $t->get_ok('/hello.txt' => {Range => 'foo'})->status_is(200)->content_is("Hello Mojo from a static file!\n");
 };
 
 subtest 'Partial static file, first byte' => sub {
@@ -373,6 +392,7 @@ subtest 'Partial empty file' => sub {
     ->status_is(416)
     ->header_is(Server          => 'Mojolicious (Perl)')
     ->header_is('Accept-Ranges' => 'bytes')
+    ->header_is('Content-Range' => 'bytes */0')
     ->content_is('');
 };
 

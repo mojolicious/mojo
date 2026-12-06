@@ -129,14 +129,18 @@ sub serve_asset {
   my $options = {etag => md5_sum($mtime), last_modified => $mtime};
   return $res->code(304) if $self->is_fresh($c, $options);
 
-  # Range
-  return $res->content->asset($asset) unless my $range = $c->req->headers->range;
+  # Range (ignored if it cannot be parsed)
+  my $range = $c->req->headers->range // '';
+  return $res->content->asset($asset) unless my ($start, $end, $suffix) = $range =~ /^bytes=(?:(\d+)-(\d*)|-(\d+))/;
+  my $size = $asset->size;
+  ($start, $end) = ($suffix < $size ? $size - $suffix : 0, '') if defined $suffix;
+  $end = $size - 1 if !length $end || $end >= $size;
 
   # Not satisfiable
-  return $res->code(416) unless my $size = $asset->size;
-  return $res->code(416) unless $range =~ /^bytes=(\d+)?-(\d+)?/;
-  my ($start, $end) = ($1 // 0, defined $2 && $2 < $size ? $2 : $size - 1);
-  return $res->code(416) if $start > $end;
+  if ($start > $end) {
+    $res->headers->content_range("bytes */$size");
+    return $res->code(416);
+  }
 
   # Satisfiable
   $res->code(206)->headers->content_length($end - $start + 1)->content_range("bytes $start-$end/$size");

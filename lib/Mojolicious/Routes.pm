@@ -69,19 +69,20 @@ sub match {
   if ($method eq 'POST' && (my $override = $req->url->query->clone->param('_method'))) { $method = uc $override }
   $method = 'GET' if $method eq 'HEAD';
 
-  # Check cache
+  # Check cache (method can come from the query and contain ":")
   my $ws    = $c->tx->is_websocket ? 1 : 0;
+  my $key   = join ':', $ws, length $method, $method, $path;
   my $match = $c->match;
   $match->root($self);
   my $cache = $self->cache;
-  if (my $result = $cache->get("$method:$path:$ws")) {
+  if (my $result = $cache->get($key)) {
     return $match->endpoint($result->{endpoint})->stack($result->{stack});
   }
 
   # Check routes
   $match->find($c => {method => $method, path => $path, websocket => $ws});
   return undef unless my $route = $match->endpoint;
-  $cache->set("$method:$path:$ws" => {endpoint => $route, stack => $match->stack});
+  $cache->set($key => {endpoint => $route, stack => $match->stack});
 }
 
 sub _action { shift->plugins->emit_chain(around_action => @_) }

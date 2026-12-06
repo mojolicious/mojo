@@ -10,6 +10,11 @@
     after decompression.
   - Fixed a security issue where multipart requests with many tiny parts could use large amounts of memory. The number
     of parts is now limited to 1000 by default.
+  - Fixed a bug in Mojo::DOM::CSS where selectors like "p + p", "p ~ p" and ":nth-child()" could make selection
+    extremely slow for elements with thousands of siblings.
+  - Fixed a bug in Mojolicious::Static where "Range: bytes=-500" returned the first instead of the last 500 bytes, and
+    invalid Range headers like "bytes=-" were not ignored. Responses with status 416 now include a Content-Range
+    header.
   - Fixed a bug in Mojolicious::Static where If-Modified-Since was not ignored when If-None-Match was present, weak
     ETags did not match strong ones, and "If-None-Match: *" was not supported.
   - Fixed a bug in Mojo::Message::Request where the "Basic" authentication scheme was case-sensitive and matched
@@ -18,6 +23,8 @@
     were treated as acceptable.
   - Fixed a bug in Mojolicious::Routes where routes added, removed or renamed after the first lookup were not found by
     url_for.
+  - Fixed a bug in Mojolicious::Routes where "_method" values containing ":" could change the routes cached for other
+    paths.
 
 9.54  2026-11-07
   - Fixed a bug in Mojo::Server::Daemon where destroying the server with active connections did not emit finish events

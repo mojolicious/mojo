@@ -1,5 +1,7 @@
 
 9.56  UNRELEASED
+  - Improved routing and rendering performance by keeping recently used entries in Mojo::Cache, so popular routes are
+    not removed from the cache by many distinct paths, like "/user/:id" with many ids.
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

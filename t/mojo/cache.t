@@ -43,6 +43,23 @@ subtest 'Bigger cache' => sub {
   is $cache->get('yada'), 23,     'right result';
 };
 
+subtest 'Recently used entries are kept' => sub {
+  my $cache = Mojo::Cache->new(max_keys => 2);
+  $cache->set(foo => 'bar')->set(bar => 'baz');
+  is $cache->get('foo'), 'bar', 'right result';
+  $cache->set(baz => 'yada');
+  is $cache->get('foo'), 'bar',  'right result';
+  is $cache->get('bar'), undef,  'no result';
+  is $cache->get('baz'), 'yada', 'right result';
+
+  subtest 'Setting an existing key again' => sub {
+    my $cache = Mojo::Cache->new(max_keys => 2);
+    $cache->set(foo => 'bar')->set(foo => 'baz')->set(bar => 'yada');
+    is $cache->get('foo'), 'baz',  'right result';
+    is $cache->get('bar'), 'yada', 'right result';
+  };
+};
+
 subtest 'Cache disabled' => sub {
   my $cache = Mojo::Cache->new(max_keys => 0);
   is $cache->get('foo'),                    undef, 'no result';

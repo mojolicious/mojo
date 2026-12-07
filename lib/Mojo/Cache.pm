@@ -3,18 +3,26 @@ use Mojo::Base -base;
 
 has 'max_keys' => 100;
 
-sub get { (shift->{cache} // {})->{shift()} }
+sub get {
+  return undef unless my $entry = (shift->{cache} // {})->{shift()};
+  $entry->[1] = 1;
+  return $entry->[0];
+}
 
 sub set {
   my ($self, $key, $value) = @_;
 
   return $self unless (my $max = $self->max_keys) > 0;
 
+  # Entries used since the last eviction get a second chance, so popular ones survive many distinct keys
   my $cache = $self->{cache} //= {};
   my $queue = $self->{queue} //= [];
-  delete $cache->{shift @$queue} while @$queue >= $max;
+  while (@$queue >= $max) {
+    my $old = shift @$queue;
+    $cache->{$old}[1] ? ($cache->{$old}[1] = 0, push @$queue, $old) : delete $cache->{$old};
+  }
   push @$queue, $key unless exists $cache->{$key};
-  $cache->{$key} = $value;
+  $cache->{$key} = [$value];
 
   return $self;
 }
@@ -37,7 +45,8 @@ Mojo::Cache - Naive in-memory cache
 
 =head1 DESCRIPTION
 
-L<Mojo::Cache> is a naive in-memory cache with size limits.
+L<Mojo::Cache> is a naive in-memory cache with size limits. Recently used entries are kept, and the oldest unused entries
+are removed first.
 
 =head1 ATTRIBUTES
 

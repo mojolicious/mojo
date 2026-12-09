@@ -10,7 +10,8 @@ sub catch { $_[0]->on(error => $_[1]) and return $_[0] }
 sub emit {
   my ($self, $name) = (shift, shift);
 
-  if (my $s = $self->{events}{$name}) {
+  my $s = $self->{events}{$name};
+  if ($s && @$s) {
     warn "-- Emit $name in @{[blessed $self]} (@{[scalar @$s]})\n" if DEBUG;
     for my $cb (@$s) { $self->$cb(@_) }
   }
@@ -22,7 +23,7 @@ sub emit {
   return $self;
 }
 
-sub has_subscribers { !!shift->{events}{shift()} }
+sub has_subscribers { !!@{shift->{events}{shift()} // []} }
 
 sub on { push @{$_[0]{events}{$_[1]}}, $_[2] and return $_[2] }
 

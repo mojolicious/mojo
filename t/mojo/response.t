@@ -696,6 +696,59 @@ subtest 'Parse HTTP 1.1 chunked gzip compressed response' => sub {
   is $res->body,                       $uncompressed,         'right content';
 };
 
+subtest 'Parse HTTP 1.1 chunked SSE response' => sub {
+  my $res = Mojo::Message::Response->new;
+  my @events;
+  $res->content->on(sse => sub { push @events, $_[1] });
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Content-Type: text/event-stream\x0d\x0a");
+  $res->parse("Transfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  is_deeply \@events, [undef], 'connection established';
+  $res->parse("d\x0d\x0adata: One\x0a\x0aid\x0d\x0a");
+  $res->parse("f\x0d\x0a: 2\x0adata: Two\x0a\x0a\x0d\x0a");
+  $res->parse("0\x0d\x0a\x0d\x0a");
+  ok $res->is_finished, 'response is finished';
+  ok !$res->error,      'no error';
+  is_deeply \@events,
+    [undef, {id => undef, type => 'message', text => 'One'}, {id => 2, type => 'message', text => 'Two'}],
+    'right events';
+  is $res->body, '', 'no content';
+};
+
+subtest 'Parse HTTP 1.1 gzip compressed SSE response' => sub {
+  my $compressed = gzip "data: One\x0a\x0adata: Two\x0a\x0a";
+  my $res        = Mojo::Message::Response->new;
+  my @events;
+  $res->content->on(sse => sub { push @events, $_[1] });
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Content-Type: text/event-stream\x0d\x0a");
+  $res->parse("Content-Length: @{[length $compressed]}\x0d\x0a");
+  $res->parse("Content-Encoding: gzip\x0d\x0a\x0d\x0a");
+  $res->parse(substr($compressed, 0, 10));
+  $res->parse(substr($compressed, 10));
+  ok $res->is_finished, 'response is finished';
+  ok !$res->error,      'no error';
+  is_deeply [map { $_ && $_->{text} } @events], [undef, 'One', 'Two'], 'right events';
+  is $res->body, '', 'no content';
+};
+
+subtest 'Parse HTTP 1.1 chunked gzip compressed SSE response' => sub {
+  my $compressed = gzip "data: One\x0a\x0adata: Two\x0a\x0a";
+  my $res        = Mojo::Message::Response->new;
+  my @events;
+  $res->content->on(sse => sub { push @events, $_[1] });
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Content-Type: text/event-stream\x0d\x0a");
+  $res->parse("Content-Encoding: gzip\x0d\x0a");
+  $res->parse("Transfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  $res->parse(sprintf("%x\x0d\x0a%s\x0d\x0a", length $compressed, $compressed));
+  $res->parse("0\x0d\x0a\x0d\x0a");
+  ok $res->is_finished, 'response is finished';
+  ok !$res->error,      'no error';
+  is_deeply [map { $_ && $_->{text} } @events], [undef, 'One', 'Two'], 'right events';
+  is $res->body, '', 'no content';
+};
+
 subtest 'Build HTTP 1.1 response start-line with minimal headers' => sub {
   my $res = Mojo::Message::Response->new;
   $res->code(404);

@@ -60,6 +60,12 @@ get '/compressed' => sub {
   $c->render(data => join '', map {"data: $_\n\n"} 1 .. 3);
 };
 
+get '/silent' => sub {
+  my $c = shift;
+  $c->inactivity_timeout(0);
+  $c->write_sse({text => 'One'});
+};
+
 my $t = Test::Mojo->new;
 $t->ua->max_redirects(10);
 
@@ -95,6 +101,14 @@ subtest 'Infinite stream of events' => sub {
 
 subtest 'Early finish' => sub {
   $t->get_sse_ok('/events')->status_is(200)->sse_ok->sse_type_is('message')->sse_text_is('One')->sse_finish_ok;
+};
+
+subtest 'Early finish without more events' => sub {
+  my $timeout = $t->ua->inactivity_timeout;
+  $t->ua->inactivity_timeout(5);
+  $t->get_sse_ok('/silent')->status_is(200)->sse_ok->sse_text_is('One')->sse_finish_ok;
+  is $t->tx->error->{message}, 'Interrupted by Test::Mojo', 'right error';
+  $t->ua->inactivity_timeout($timeout);
 };
 
 subtest 'Follow redirect' => sub {

@@ -298,7 +298,14 @@ sub send_ok {
 
 sub sse_finish_ok {
   my $self = shift;
-  $self->tx->res->error({message => 'Interrupted by Test::Mojo'});
+
+  # Don't wait for more data from the server
+  my $tx = $self->tx;
+  $tx->res->error({message => 'Interrupted by Test::Mojo'});
+  if (my $id = $tx->connection) {
+    if (my $stream = Mojo::IOLoop->stream($id)) { $stream->close }
+  }
+
   Mojo::IOLoop->one_tick while !$self->{sse_finished};
   return $self->test('ok', 1, 'closed SSE connection');
 }

@@ -100,8 +100,8 @@ subtest 'Invalid class' => sub {
 };
 
 subtest 'Class names that are Perl built-ins' => sub {
-  is load_class('time'),     1, 'nothing to load';
-  is load_class('getpwent'), 1, 'nothing to load';
+  is load_class('time'),      1, 'nothing to load';
+  is load_class('getpwent'),  1, 'nothing to load';
   is load_class('wantarray'), 1, 'nothing to load';
 };
 

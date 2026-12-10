@@ -99,6 +99,12 @@ subtest 'Invalid class' => sub {
   is load_class('Mojolicious::Lite'),     undef, 'loaded successfully';
 };
 
+subtest 'Class names that are Perl built-ins' => sub {
+  is load_class('time'),     1, 'nothing to load';
+  is load_class('getpwent'), 1, 'nothing to load';
+  is load_class('wantarray'), 1, 'nothing to load';
+};
+
 subtest 'Load classes recursively' => sub {
   is_deeply [load_classes 'Mojo::LoaderTest'],
     ['Mojo::LoaderTest::A', 'Mojo::LoaderTest::B', 'Mojo::LoaderTest::C', 'Mojo::LoaderTest::E::F'], 'classes loaded';

@@ -2,33 +2,34 @@ package Mojo::HTTP::Status;
 use Mojo::Base 'Exporter', -strict;
 
 my %CODES = (
+
   # 1xx Informational
-  CONTINUE                        => 100,
-  SWITCHING_PROTOCOLS             => 101,
-  PROCESSING                      => 102,
-  EARLY_HINTS                     => 103,
+  CONTINUE            => 100,
+  SWITCHING_PROTOCOLS => 101,
+  PROCESSING          => 102,
+  EARLY_HINTS         => 103,
 
   # 2xx Success
-  OK                              => 200,
-  CREATED                         => 201,
-  ACCEPTED                        => 202,
-  NON_AUTHORITATIVE_INFORMATION   => 203,
-  NO_CONTENT                      => 204,
-  RESET_CONTENT                   => 205,
-  PARTIAL_CONTENT                 => 206,
-  MULTI_STATUS                    => 207,
-  ALREADY_REPORTED                => 208,
-  IM_USED                         => 226,
+  OK                            => 200,
+  CREATED                       => 201,
+  ACCEPTED                      => 202,
+  NON_AUTHORITATIVE_INFORMATION => 203,
+  NO_CONTENT                    => 204,
+  RESET_CONTENT                 => 205,
+  PARTIAL_CONTENT               => 206,
+  MULTI_STATUS                  => 207,
+  ALREADY_REPORTED              => 208,
+  IM_USED                       => 226,
 
   # 3xx Redirection
-  MULTIPLE_CHOICES                => 300,
-  MOVED_PERMANENTLY               => 301,
-  FOUND                           => 302,
-  SEE_OTHER                       => 303,
-  NOT_MODIFIED                    => 304,
-  USE_PROXY                       => 305,
-  TEMPORARY_REDIRECT              => 307,
-  PERMANENT_REDIRECT              => 308,
+  MULTIPLE_CHOICES   => 300,
+  MOVED_PERMANENTLY  => 301,
+  FOUND              => 302,
+  SEE_OTHER          => 303,
+  NOT_MODIFIED       => 304,
+  USE_PROXY          => 305,
+  TEMPORARY_REDIRECT => 307,
+  PERMANENT_REDIRECT => 308,
 
   # 4xx Client error
   BAD_REQUEST                     => 400,
@@ -77,9 +78,9 @@ my %CODES = (
 
 # Aliases for names changed in RFC 9110
 my %ALIASES = (
-  PAYLOAD_TOO_LARGE        => 413,
-  REQUEST_ENTITY_TOO_LARGE => 413,
-  UNPROCESSABLE_ENTITY     => 422,
+  PAYLOAD_TOO_LARGE               => 413,
+  REQUEST_ENTITY_TOO_LARGE        => 413,
+  UNPROCESSABLE_ENTITY            => 422,
   REQUESTED_RANGE_NOT_SATISFIABLE => 416,
 );
 
@@ -87,7 +88,7 @@ use constant ();
 my %ALL = (%CODES, %ALIASES);
 constant->import("HTTP_$_" => $ALL{$_}) for keys %ALL;
 
-our @EXPORT_OK = ('status_name', map {"HTTP_$_"} keys %ALL);
+our @EXPORT_OK   = ('status_name', map {"HTTP_$_"} keys %ALL);
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
 my %NAME = reverse %CODES;

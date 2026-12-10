@@ -5,6 +5,7 @@ use Mojo::Content::Single;
 use Mojo::Content::MultiPart;
 use Mojo::Cookie::Request;
 use Mojo::File qw(tempdir);
+use Mojo::Headers;
 use Mojo::Message::Request;
 use Mojo::URL;
 use Mojo::Util qw(encode gzip);
@@ -12,6 +13,16 @@ use Mojo::Util qw(encode gzip);
 subtest 'Defaults' => sub {
   my $req = Mojo::Message::Request->new;
   is $req->max_message_size, 16777216, 'right default';
+};
+
+subtest 'Replace message headers' => sub {
+  my $req     = Mojo::Message::Request->new;
+  my $headers = Mojo::Headers->new->accept_encoding('br')->user_agent('req->headers');
+  $req->headers($headers);
+  is $req->headers, $headers, 'message headers were replaced';
+  is $req->content->headers, $headers, 'content headers were replaced';
+  is $req->headers->user_agent, 'req->headers', 'right user agent';
+  is $req->headers->accept_encoding, 'br', 'right encoding';
 };
 
 subtest 'Request ID' => sub {

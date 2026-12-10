@@ -123,7 +123,7 @@ sub get_start_line_chunk { croak 'Method "get_start_line_chunk" not implemented 
 
 sub header_size { shift->fix_headers->content->header_size }
 
-sub headers { shift->content->headers }
+sub headers { shift->content->headers(@_) }
 
 sub is_finished { (shift->{state} // '') eq 'finished' }
 
@@ -537,11 +537,13 @@ Size of headers in bytes. Note that this method finalizes the message.
 =head2 headers
 
   my $headers = $msg->headers;
+  $msg->headers(Mojo::Headers->new);
 
-Message headers, usually a L<Mojo::Headers> object.
+Message headers, usually a L<Mojo::Headers> object. The headers object can also be replaced.
 
   # Longer version
   my $headers = $msg->content->headers;
+  $msg->content->headers(Mojo::Headers->new);
 
 =head2 is_finished
 

@@ -189,7 +189,7 @@ sub _decompress {
   my ($self, $chunk) = @_;
 
   # No compression
-  return $self->_read($chunk) unless $self->auto_decompress && $self->is_compressed;
+  return $self->_parse_body($chunk) unless $self->auto_decompress && $self->is_compressed;
 
   # Decompress (in small pieces to limit memory usage)
   $self->{post_buffer} .= $chunk;
@@ -198,7 +198,7 @@ sub _decompress {
   my ($status, $out);
   do {
     $status = $gz->inflate(\$self->{post_buffer}, $out);
-    $self->_read($out) if length $out;
+    $self->_parse_body($out) if length $out;
   } while ($status == Z_OK || $status == Z_BUF_ERROR) && (length $self->{post_buffer} || length $out);
 
   # Replace Content-Encoding with Content-Length
@@ -282,7 +282,7 @@ sub _parse_until_body {
   $self->emit('body')   if $self->{state} ne 'headers' && !$self->{body}++;
 }
 
-sub _read {
+sub _parse_body {
   my ($self, $chunk) = @_;
 
   # Not SSE

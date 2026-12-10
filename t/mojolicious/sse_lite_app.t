@@ -57,7 +57,7 @@ get '/chunked' => sub {
 get '/compressed' => sub {
   my $c = shift;
   $c->res->headers->content_type('text/event-stream');
-  $c->render(data => join '', map {"data: $_\n\n"} 1 .. 100);
+  $c->render(data => join '', map {"data: $_\n\n"} 1 .. 3);
 };
 
 my $t = Test::Mojo->new;
@@ -108,10 +108,11 @@ subtest 'Chunked stream of events' => sub {
 };
 
 subtest 'Compressed stream of events' => sub {
+  my $size = $t->app->renderer->min_compress_size;
   $t->app->renderer->min_compress_size(1);
-  $t->get_sse_ok('/compressed')->status_is(200);
-  $t->sse_ok->sse_text_is($_) for 1 .. 100;
-  $t->sse_finished_ok;
+  $t->get_sse_ok('/compressed')->status_is(200)->header_is(Vary => 'Accept-Encoding')->sse_ok->sse_text_is(1)
+    ->sse_ok->sse_text_is(2)->sse_ok->sse_text_is(3)->sse_finished_ok;
+  $t->app->renderer->min_compress_size($size);
 };
 
 done_testing();

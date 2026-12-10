@@ -4,6 +4,8 @@
     not removed from the cache by many distinct paths, like "/user/:id" with many ids.
   - Fixed a bug in Mojo::EventEmitter where an empty list of subscribers counted as having subscribers, so unhandled
     error events were silently ignored. (dex4er)
+  - Fixed a bug in Mojo::Content where server-sent events were not parsed from chunked or compressed responses.
+    (dex4er)
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

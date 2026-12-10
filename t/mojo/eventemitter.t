@@ -161,12 +161,13 @@ subtest 'Manipulate events' => sub {
 
 subtest 'Empty list of subscribers' => sub {
   my $e = Mojo::EventEmitter->new;
-  is scalar @{$e->subscribers('foo')}, 0, 'no subscribers';
-  ok !$e->has_subscribers('foo'), 'no subscribers';
-  is scalar @{$e->subscribers('error')}, 0, 'no subscribers';
-  ok !$e->has_subscribers('error'), 'no subscribers';
+  is scalar @{$e->subscribers('foo')}, 0, 'empty list of subscribers';
+  ok !$e->has_subscribers('foo'), 'no subscribers after asking';
+  $e->on(error => sub { });
+  shift @{$e->subscribers('error')};
+  ok !$e->has_subscribers('error'), 'no subscribers after removing the last one';
   eval { $e->emit(error => 'works') };
-  like $@, qr/^Mojo::EventEmitter: works/, 'right error';
+  like $@, qr/^Mojo::EventEmitter: works/, 'unhandled error dies';
 };
 
 subtest 'Pass by reference and assignment to $_' => sub {

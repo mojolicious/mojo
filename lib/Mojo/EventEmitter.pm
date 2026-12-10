@@ -23,7 +23,10 @@ sub emit {
   return $self;
 }
 
-sub has_subscribers { !!@{shift->{events}{shift()} // []} }
+sub has_subscribers {
+  my $s = $_[0]{events}{$_[1]};
+  return !!($s && @$s);
+}
 
 sub on { push @{$_[0]{events}{$_[1]}}, $_[2] and return $_[2] }
 

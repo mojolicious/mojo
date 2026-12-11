@@ -47,7 +47,11 @@ sub load_class {
     if $class =~ m/'/;
 
   # Load if not already loaded
-  return undef if $class->can('new') || eval "require $class; 1";
+  my $path = class_to_path($class);
+  return undef if $class->can('new') || eval 'CORE::require($path); 1';
+
+  # Does not exist
+  return 1 if $@ =~ /^Can't locate \Q$path\E in \@INC/;
 
   # Does not exist
   return 1 if $@ =~ /^Can't locate \Q@{[class_to_path $class]}\E in \@INC/;

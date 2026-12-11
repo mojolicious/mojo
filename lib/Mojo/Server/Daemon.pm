@@ -118,7 +118,8 @@ sub _build_tx {
 
 sub _close {
   my ($self, $id) = @_;
-  if (my $tx = $self->{connections}{$id}{tx}) { $tx->closed }
+  if (my $tx = $self->{connections}{$id}{tx})   { $tx->closed }
+  if (my $ws = $self->{connections}{$id}{next}) { $ws->closed }
   delete $self->{connections}{$id};
 }
 

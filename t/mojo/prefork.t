@@ -137,4 +137,27 @@ subtest 'One worker and immediate shutdown' => sub {
   is $tx->res->body, 'works too!', 'right content';
 };
 
+subtest 'Worker stopped right after it has been spawned' => sub {
+  my $port    = Mojo::IOLoop::Server->generate_port;
+  my $prefork = Mojo::Server::Prefork->new(heartbeat_interval => 0.5, listen => ["http://*:$port"], workers => 1);
+  my (@spawn, @reap, $count);
+  $prefork->on(
+    spawn => sub {
+      my ($prefork, $pid) = @_;
+      kill 'QUIT', $pid unless @spawn;
+      push @spawn, $pid;
+    }
+  );
+  $prefork->on(
+    heartbeat => sub {
+      my ($prefork, $pid) = @_;
+      kill 'TERM', $$ if $pid ne $spawn[0] || ++$count > 10;
+    }
+  );
+  $prefork->on(reap => sub { push @reap, pop });
+  $prefork->run;
+  is scalar @spawn, 2,         'two workers spawned';
+  is $reap[0],      $spawn[0], 'first worker stopped';
+};
+
 done_testing();

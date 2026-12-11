@@ -384,6 +384,40 @@ subtest 'Destroy daemon while writing' => sub {
   is_deeply [grep {/I\/O watcher failed/} @warnings], [], 'no exceptions';
 };
 
+subtest 'Connection closed before WebSocket handshake response' => sub {
+  my $loop = Mojo::IOLoop->new;
+  my $app  = Mojolicious->new;
+  $app->log->level('fatal');
+  my @finish;
+  $app->routes->websocket(
+    '/' => sub {
+      my $c = shift->render_later;
+      $c->stash(controller => $c)->tx->on(
+        finish => sub {
+          my ($ws, $code) = @_;
+          push @finish, $code;
+          $loop->stop;
+        }
+      );
+    }
+  );
+  my $daemon = Mojo::Server::Daemon->new(app => $app, ioloop => $loop, listen => ['http://127.0.0.1'], silent => 1);
+  my $port   = $loop->acceptor($daemon->start->acceptors->[0])->port;
+  $loop->client(
+    {port => $port} => sub {
+      my ($loop, $err, $stream) = @_;
+      $stream->write("GET / HTTP/1.1\x0d\x0a"
+          . "Connection: Upgrade\x0d\x0a"
+          . "Upgrade: websocket\x0d\x0a"
+          . "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\x0d\x0a"
+          . "Sec-WebSocket-Version: 13\x0d\x0a\x0d\x0a" => sub { shift->close });
+    }
+  );
+  $loop->timer(5 => sub { shift->stop });
+  $loop->start;
+  is_deeply \@finish, [1006], 'WebSocket has been closed';
+};
+
 subtest 'Request limit' => sub {
   my $daemon = Mojo::Server::Daemon->new(app => $app, listen => ['http://127.0.0.1'], silent => 1)->start;
   my $port   = $daemon->ports->[0];

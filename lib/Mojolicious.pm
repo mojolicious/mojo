@@ -498,7 +498,7 @@ content see L<Mojolicious::Guides::Rendering>.
   $app       = $app->routes(Mojolicious::Routes->new);
 
 The router, defaults to a L<Mojolicious::Routes> object. You use this in your startup method to define the url
-endpoints for your application.
+endpoints for your application. Routes are considered final once the application has started handling requests.
 
   # Add routes
   my $r = $app->routes;

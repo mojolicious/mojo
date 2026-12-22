@@ -163,8 +163,8 @@ The attribute L<Mojolicious/"routes"> contains a router you can use to generate 
   1;
 
 The minimal route above will load and instantiate the class C<MyApp::Controller::Foo> and call its C<welcome> method.
-Routes are usually configured in the C<startup> method of the application class, but the router can be accessed from
-everywhere (even at runtime).
+Routes are usually configured in the C<startup> method of the application class, and are considered final once the
+application has started handling requests.
 
   # Controller
   package MyApp::Controller::Foo;

@@ -624,7 +624,7 @@ The L<Mojolicious::Routes> object this route is a descendant of.
   $r           = $r->requires([foo => 1, bar => {baz => 'yada'}]);
 
 Activate conditions for this route. Note that this automatically disables the routing cache, since conditions are too
-complex for caching.
+complex for caching, so it needs to happen before the application starts handling requests.
 
   # Route with condition and destination
   $r->get('/foo')->requires(host => qr/mojolicious\.org/)->to('foo#bar');

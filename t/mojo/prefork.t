@@ -160,4 +160,24 @@ subtest 'Worker stopped right after it has been spawned' => sub {
   is $reap[0],      $spawn[0], 'first worker stopped';
 };
 
+subtest 'Worker stopped before its heartbeat has been read' => sub {
+  my $port    = Mojo::IOLoop::Server->generate_port;
+  my $prefork = Mojo::Server::Prefork->new(heartbeat_interval => 0.5, listen => ["http://*:$port"], workers => 1);
+  my (@spawn, @reap, $graceful);
+  $prefork->on(spawn => sub { push @spawn, pop });
+  $prefork->once(
+    wait => sub {
+      kill 'QUIT', $spawn[0];
+      sleep 1 while kill 0, $spawn[0];
+    }
+  );
+  $prefork->on(heartbeat => sub { kill 'QUIT', $$ if pop ne $spawn[0] });
+  $prefork->on(reap      => sub { push @reap, pop });
+  $prefork->on(finish    => sub { $graceful = pop });
+  $prefork->run;
+  is scalar @spawn, 2,         'two workers spawned';
+  is $reap[0],      $spawn[0], 'first worker stopped';
+  ok $graceful, 'server has been stopped gracefully';
+};
+
 done_testing();

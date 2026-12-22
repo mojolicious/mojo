@@ -61,7 +61,7 @@ sub run {
 
   # Clean manager environment
   local $SIG{CHLD} = sub {
-    while ((my $pid = waitpid -1, WNOHANG) > 0) { $self->emit(reap => $pid)->_stopped($pid) }
+    while ((my $pid = waitpid -1, WNOHANG) > 0) { push @{$self->emit(reap => $pid)->{reaped}}, $pid }
   };
   local $SIG{INT}  = local $SIG{TERM} = sub { $self->_term };
   local $SIG{QUIT} = sub { $self->_term(1) };
@@ -98,7 +98,13 @@ sub _manage {
   elsif (!keys %{$self->{pool}}) { return delete $self->{running} }
 
   # Wait for heartbeats
-  $self->_wait;
+  $self->emit('wait')->_wait(1000);
+
+  # Stopped workers (after reading their last heartbeats)
+  if (my $reaped = delete $self->{reaped}) {
+    $self->_wait(0);
+    $self->_stopped($_) for @$reaped;
+  }
 
   my $interval = $self->heartbeat_interval;
   my $ht       = $self->heartbeat_timeout;
@@ -128,13 +134,13 @@ sub _manage {
 sub _spawn {
   my $self = shift;
 
-  # Signals sent right after the fork wait until the event loop of the worker is running
-  my $mask = POSIX::SigSet->new;
-  sigprocmask SIG_BLOCK, POSIX::SigSet->new(SIGCHLD, SIGINT, SIGQUIT, SIGTERM, SIGTTIN, SIGTTOU), $mask;
+  # Block signals until the worker is ready to handle them
+  my $old = POSIX::SigSet->new;
+  sigprocmask SIG_BLOCK, POSIX::SigSet->new(SIGCHLD, SIGINT, SIGQUIT, SIGTERM, SIGTTIN, SIGTTOU), $old;
 
   # Manager
   my $pid = fork;
-  sigprocmask SIG_SETMASK, $mask unless defined $pid && $pid == 0;
+  sigprocmask SIG_SETMASK, $old if $pid || !defined $pid;
   die "Can't fork: $!" unless defined $pid;
   return $self->emit(spawn => $pid)->{pool}{$pid} = {time => steady_time} if $pid;
 
@@ -150,7 +156,7 @@ sub _spawn {
   # Clean worker environment
   $SIG{$_} = 'DEFAULT' for qw(CHLD INT TERM TTIN TTOU);
   $SIG{QUIT} = sub { $loop->stop_gracefully };
-  $loop->next_tick(sub { sigprocmask SIG_SETMASK, $mask });
+  $loop->next_tick(sub { sigprocmask SIG_SETMASK, $old });
   $loop->on(finish => sub { $self->max_requests(1) });
   delete $self->{reader};
   srand;
@@ -176,11 +182,11 @@ sub _term {
 }
 
 sub _wait {
-  my $self = shift;
+  my ($self, $timeout) = @_;
 
   # Poll for heartbeats
-  my $reader = $self->emit('wait')->{reader};
-  return unless Mojo::Util::_readable(1000, fileno($reader));
+  my $reader = $self->{reader};
+  return unless Mojo::Util::_readable($timeout, fileno($reader));
   return unless $reader->sysread(my $chunk, 4194304);
 
   # Update heartbeats (and stop gracefully if necessary)

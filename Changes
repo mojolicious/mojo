@@ -30,6 +30,10 @@
     connection. (dex4er)
   - Fixed a bug in Mojo::Server::Hypnotoad where a stopped server still managed zero downtime software upgrades, so it
     could kill the new server after a hot deployment if its workers took longer than upgrade_timeout to stop. (dex4er)
+  - Fixed a bug in Mojo::Server::Prefork where workers ignored signals sent right after they had been spawned, so they
+    kept running until graceful_timeout ran out. (dex4er)
+  - Fixed a bug in Mojo::Server::Prefork where the manager could shut down, if a worker stopped before its heartbeat
+    had been read.
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

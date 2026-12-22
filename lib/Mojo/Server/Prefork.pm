@@ -5,7 +5,7 @@ use Config;
 use File::Spec::Functions qw(tmpdir);
 use Mojo::File            qw(path);
 use Mojo::Util            qw(steady_time);
-use POSIX                 qw(WNOHANG);
+use POSIX                 qw(SIG_BLOCK SIG_SETMASK SIGCHLD SIGINT SIGQUIT SIGTERM SIGTTIN SIGTTOU WNOHANG sigprocmask);
 use Scalar::Util          qw(weaken);
 
 has accepts            => 10000;
@@ -128,8 +128,14 @@ sub _manage {
 sub _spawn {
   my $self = shift;
 
+  # Signals sent right after the fork wait until the event loop of the worker is running
+  my $mask = POSIX::SigSet->new;
+  sigprocmask SIG_BLOCK, POSIX::SigSet->new(SIGCHLD, SIGINT, SIGQUIT, SIGTERM, SIGTTIN, SIGTTOU), $mask;
+
   # Manager
-  die "Can't fork: $!" unless defined(my $pid = fork);
+  my $pid = fork;
+  sigprocmask SIG_SETMASK, $mask unless defined $pid && $pid == 0;
+  die "Can't fork: $!" unless defined $pid;
   return $self->emit(spawn => $pid)->{pool}{$pid} = {time => steady_time} if $pid;
 
   # Heartbeat messages
@@ -144,6 +150,7 @@ sub _spawn {
   # Clean worker environment
   $SIG{$_} = 'DEFAULT' for qw(CHLD INT TERM TTIN TTOU);
   $SIG{QUIT} = sub { $loop->stop_gracefully };
+  $loop->next_tick(sub { sigprocmask SIG_SETMASK, $mask });
   $loop->on(finish => sub { $self->max_requests(1) });
   delete $self->{reader};
   srand;

@@ -514,4 +514,21 @@ subtest 'valid certificates with custom verifycn_name' => sub {
   ok !$client_err, 'no client error';
 };
 
+subtest 'TLS handshake timeout' => sub {
+  my $accepted;
+  my $id   = Mojo::IOLoop->server(address => '127.0.0.1', tls => 1, tls_timeout => 0.5, sub { $accepted++ });
+  my $port = Mojo::IOLoop->acceptor($id)->port;
+  my $idle = IO::Socket::IP->new(PeerAddr => '127.0.0.1', PeerPort => $port);
+  my $closed;
+  Mojo::IOLoop->singleton->reactor->io($idle => sub { $closed = !$idle->sysread(my $buffer, 1); Mojo::IOLoop->stop })
+    ->watch($idle, 1, 0);
+  my $timeout = Mojo::IOLoop->timer(5 => sub { Mojo::IOLoop->stop });
+  Mojo::IOLoop->start;
+  Mojo::IOLoop->remove($timeout);
+  Mojo::IOLoop->singleton->reactor->remove($idle);
+  Mojo::IOLoop->remove($id);
+  ok $closed,    'connection has been closed';
+  ok !$accepted, 'connection has not been accepted';
+};
+
 done_testing();

@@ -103,9 +103,11 @@ sub _accept {
     $self->emit(accept => $handle) and next unless $args->{tls};
 
     # Start TLS handshake
-    my $tls = Mojo::IOLoop::TLS->new($handle)->reactor($self->reactor);
-    $tls->on(upgrade => sub { $self->emit(accept => pop) });
-    $tls->on(error   => sub { });
+    my $reactor = $self->reactor;
+    my $tls     = Mojo::IOLoop::TLS->new($handle)->reactor($reactor);
+    my $timer   = $reactor->timer($args->{tls_timeout} // 15 => sub { shift->remove($handle); close $handle });
+    $tls->on(upgrade => sub { $self->reactor->remove($timer); $self->emit(accept => pop) });
+    $tls->on(error => sub { $self->reactor->remove($timer) });
     $tls->negotiate(%$args, server => 1);
   }
 }
@@ -266,6 +268,13 @@ Path to the TLS key file, defaults to a built-in test key.
   tls_options => {SSL_alpn_protocols => ['foo', 'bar'], SSL_verify_mode => 0x00}
 
 Additional options for L<IO::Socket::SSL>.
+
+=item tls_timeout
+
+  tls_timeout => 5
+
+Maximum amount of time in seconds the TLS handshake may take, defaults to C<15>. Note that this option is
+B<EXPERIMENTAL> and might change without warning!
 
 =back
 

@@ -88,7 +88,7 @@ sub _exit { say shift and exit 0 }
 sub _finish {
   my $self = shift;
 
-  $self->{finish} = 1;
+  $self->{finished} = 1;
   return unless my $new = $self->{new};
 
   my $prefork = $self->prefork->cleanup(0);

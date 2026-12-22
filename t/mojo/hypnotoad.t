@@ -12,6 +12,8 @@ use Mojo::File qw(curfile tempdir);
 use Mojo::IOLoop::Server;
 use Mojo::Server::Hypnotoad;
 use Mojo::UserAgent;
+use Mojo::Util qw(steady_time);
+use POSIX      qw(_exit);
 
 subtest 'Configure' => sub {
   my $hypnotoad = Mojo::Server::Hypnotoad->new;
@@ -53,6 +55,23 @@ subtest 'Configure' => sub {
   is_deeply $hypnotoad->prefork->trusted_proxies, ['127.0.0.0/8'], 'right value';
   is $hypnotoad->prefork->workers, 7,  'right value';
   is $hypnotoad->upgrade_timeout,  45, 'right value';
+};
+
+subtest 'Upgrade timeout after the old server has been stopped' => sub {
+  my $dir       = tempdir;
+  my $hypnotoad = Mojo::Server::Hypnotoad->new;
+  $hypnotoad->prefork->pid_file($dir->child('hypnotoad.pid'))->app->log->level('fatal');
+  local $ENV{HYPNOTOAD_PID} = $$;
+
+  # New server that has taken over
+  die "Can't fork: $!" unless defined(my $new = fork);
+  unless ($new) { sleep 10; _exit(0) }
+  @$hypnotoad{qw(new upgrade)} = ($new, steady_time - $hypnotoad->upgrade_timeout);
+  $hypnotoad->_finish;
+  $hypnotoad->_manage;
+  kill 'TERM', $new;
+  waitpid $new, 0;
+  is($? & 127, 15, 'new server has not been killed');
 };
 
 subtest 'Hot deployment' => sub {

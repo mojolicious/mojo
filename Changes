@@ -2,6 +2,8 @@
 9.56  UNRELEASED
   - Improved routing and rendering performance by keeping recently used entries in Mojo::Cache, so popular routes are
     not removed from the cache by many distinct paths, like "/user/:id" with many ids.
+  - Fixed a security issue in Mojo::Server::Daemon where WebSocket clients could use large amounts of memory by sending
+    ping frames without reading the pong responses. Control frames larger than 125 bytes are now rejected as well.
   - Fixed a bug in Mojo::EventEmitter where an empty list of subscribers counted as having subscribers, so unhandled
     error events were silently ignored. (dex4er)
   - Fixed a bug in Mojo::Content where server-sent events were not parsed from chunked or compressed responses.

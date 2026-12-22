@@ -10,6 +10,7 @@ use Mojo::Transaction::WebSocket;
 use Mojo::UserAgent;
 use Mojo::WebSocket qw(build_frame);
 use Mojolicious::Lite;
+use Socket qw(SO_RCVBUF SO_SNDBUF SOL_SOCKET);
 
 # Max WebSocket size
 {
@@ -117,6 +118,19 @@ websocket '/close' => sub {
 
 websocket '/timeout' => sub {
   shift->inactivity_timeout(0.25)->on(finish => sub { shift->stash->{finished}++ });
+};
+
+my ($flood_frames, $flood_waiting) = (0, 0);
+websocket '/flood' => sub {
+  my $c      = shift;
+  my $stream = Mojo::IOLoop->stream($c->tx->connection)->high_water_mark(16384);
+  $stream->handle->setsockopt(SOL_SOCKET, SO_SNDBUF, 4096);
+  $c->on(
+    frame => sub {
+      $flood_frames++;
+      $flood_waiting = $stream->bytes_waiting if $stream->bytes_waiting > $flood_waiting;
+    }
+  );
 };
 
 my $ua = app->ua;
@@ -503,6 +517,42 @@ subtest 'Ping/pong' => sub {
   );
   Mojo::IOLoop->start;
   is $pong, 'test', 'received pong with payload';
+};
+
+subtest 'Ping with payload that is too large' => sub {
+  my ($code, $pong);
+  $ua->websocket(
+    '/echo' => sub {
+      my ($ua, $tx) = @_;
+      $tx->on(frame  => sub { $pong = 1 if pop->[4] == 10 });
+      $tx->on(finish => sub { $code = $_[1]; Mojo::IOLoop->stop });
+      $tx->send([1, 0, 0, 0, 9, 'x' x 126]);
+    }
+  );
+  Mojo::IOLoop->start;
+  is $code, 1002, 'right status';
+  ok !$pong, 'no pong received';
+};
+
+subtest 'Ping flood without reading pongs' => sub {
+  my $ping = build_frame(1, 1, 0, 0, 0, 9, 'x' x 125);
+  Mojo::IOLoop->client(
+    {port => $ua->server->nb_url->port} => sub {
+      my ($loop, $err, $stream) = @_;
+      $stream->stop;
+      $stream->handle->setsockopt(SOL_SOCKET, SO_RCVBUF, 4096);
+      $stream->write("GET /flood HTTP/1.1\x0d\x0a"
+          . "Connection: Upgrade\x0d\x0a"
+          . "Upgrade: websocket\x0d\x0a"
+          . "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\x0d\x0a"
+          . "Sec-WebSocket-Version: 13\x0d\x0a\x0d\x0a");
+      $stream->write($ping x 80000);
+      Mojo::IOLoop->timer(1 => sub { $stream->close; Mojo::IOLoop->stop });
+    }
+  );
+  Mojo::IOLoop->start;
+  ok $flood_frames > 0,        'frames have been received';
+  ok $flood_waiting < 1048576, 'pong responses do not pile up';
 };
 
 done_testing();

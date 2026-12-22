@@ -224,6 +224,10 @@ sub _read {
   my $tx = $c->{tx} ||= $self->_build_tx($id, $c);
   warn term_escape "-- Server <<< Client (@{[_url($tx)]})\n$chunk\n" if DEBUG;
   $tx->server_read($chunk);
+
+  # Stop reading until the client catches up
+  return unless my $stream = $self->ioloop->stream($id);
+  $stream->stop and $stream->once(drain => sub { shift->start }) unless $stream->can_write;
 }
 
 sub _remove {

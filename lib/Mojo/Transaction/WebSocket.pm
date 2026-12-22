@@ -69,8 +69,11 @@ sub parse_message {
 
   $self->emit(frame => $frame);
 
-  # Ping/Pong
+  # Control frames are limited to 125 bytes and cannot be fragmented
   my $op = $frame->[4];
+  return $self->finish(1002) if $op >= WS_CLOSE && (!$frame->[0] || length $frame->[5] > 125);
+
+  # Ping/Pong
   return $self->send([1, 0, 0, 0, WS_PONG, $frame->[5]]) if $op == WS_PING;
   return undef                                           if $op == WS_PONG;
 

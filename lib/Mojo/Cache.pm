@@ -4,8 +4,8 @@ use Mojo::Base -base;
 has 'max_keys' => 100;
 
 sub get {
-  return undef unless my $entry = (shift->{cache} // {})->{shift()};
-  $entry->[1] = 1;
+  return undef unless my $entry = $_[0]{cache}{$_[1]};
+  $entry->[1] ||= 1;
   return $entry->[0];
 }
 
@@ -14,14 +14,17 @@ sub set {
 
   return $self unless (my $max = $self->max_keys) > 0;
 
-  # Entries used since the last eviction get a second chance, so popular ones survive many distinct keys
+  # Replacing a value does not make the cache any larger
   my $cache = $self->{cache} //= {};
+  if (my $entry = $cache->{$key}) { $entry->[0] = $value; return $self }
+
+  # Entries used since the last eviction get a second chance, so popular ones survive many distinct keys
   my $queue = $self->{queue} //= [];
   while (@$queue >= $max) {
     my $old = shift @$queue;
     $cache->{$old}[1] ? ($cache->{$old}[1] = 0, push @$queue, $old) : delete $cache->{$old};
   }
-  push @$queue, $key unless exists $cache->{$key};
+  push @$queue, $key;
   $cache->{$key} = [$value];
 
   return $self;

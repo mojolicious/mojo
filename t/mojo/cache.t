@@ -57,6 +57,9 @@ subtest 'Recently used entries are kept' => sub {
     $cache->set(foo => 'bar')->set(foo => 'baz')->set(bar => 'yada');
     is $cache->get('foo'), 'baz',  'right result';
     is $cache->get('bar'), 'yada', 'right result';
+    $cache->set(bar => 'test');
+    is $cache->get('foo'), 'baz',  'right result';
+    is $cache->get('bar'), 'test', 'right result';
   };
 };
 

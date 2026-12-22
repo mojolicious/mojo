@@ -59,7 +59,7 @@ sub encrypted_cookie {
   my $app     = $self->app;
   my $secret  = $app->secrets->[0];
   my $moniker = $app->moniker;
-  return $self->cookie($name, Mojo::Util::encrypt_cookie($value, $secret, $moniker), $options);
+  return $self->cookie($name, Mojo::Util::encrypt_cookie($value, $secret, $moniker, $name), $options);
 }
 
 sub every_cookie { [map { $_->value } @{shift->req->every_cookie(shift)}] }
@@ -74,7 +74,7 @@ sub every_encrypted_cookie {
   for my $value (@{$self->every_cookie($name)}) {
     my $decrypted;
     for my $secret (@$secrets) {
-      last if defined($decrypted = Mojo::Util::decrypt_cookie($value, $secret, $moniker));
+      last if defined($decrypted = Mojo::Util::decrypt_cookie($value, $secret, $moniker, $name));
     }
     if (defined $decrypted) { push @results, $decrypted }
 
@@ -452,8 +452,8 @@ you want to access more than just the last one, you can use L</"every_cookie">.
 
 Access encrypted request cookie values and create new encrypted response cookies. If there are multiple values sharing
 the same name, and you want to access more than just the last one, you can use L</"every_encrypted_cookie">. Cookies
-are encrypted with ChaCha20-Poly1305, to prevent tampering, and the ones failing decryption will be automatically
-discarded.
+are encrypted with ChaCha20-Poly1305, to prevent tampering, and bound to their name, so they cannot be used for other
+cookies. The ones failing decryption will be automatically discarded.
 
 =head2 every_cookie
 

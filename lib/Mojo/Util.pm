@@ -160,7 +160,7 @@ sub decamelize {
 }
 
 sub decrypt_cookie {
-  my ($value, $key, $salt) = @_;
+  my ($value, $key, $salt, $name) = @_;
   croak 'CryptX 0.080+ required for encrypted cookie support' unless CRYPTX;
 
   return undef unless $value =~ /^([^-]+)-([^-]+)-([^-]+)$/;
@@ -168,7 +168,7 @@ sub decrypt_cookie {
   ($ct, $iv, $tag) = (Crypt::Misc::decode_b64($ct), Crypt::Misc::decode_b64($iv), Crypt::Misc::decode_b64($tag));
 
   my $dk = $ENCRYPTION{$key}{$salt} ||= Crypt::KeyDerivation::pbkdf2($key, $salt);
-  return Crypt::AuthEnc::ChaCha20Poly1305::chacha20poly1305_decrypt_verify($dk, $iv, '', $ct, $tag);
+  return Crypt::AuthEnc::ChaCha20Poly1305::chacha20poly1305_decrypt_verify($dk, $iv, $name // '', $ct, $tag);
 }
 
 sub decode {
@@ -192,12 +192,13 @@ sub encode {
 }
 
 sub encrypt_cookie {
-  my ($value, $key, $salt) = @_;
+  my ($value, $key, $salt, $name) = @_;
   croak 'CryptX 0.080+ required for encrypted cookie support' unless CRYPTX;
 
   my $dk = $ENCRYPTION{$key}{$salt} ||= Crypt::KeyDerivation::pbkdf2($key, $salt);
   my $iv = Crypt::PRNG::random_bytes(12);
-  my ($ct, $tag) = Crypt::AuthEnc::ChaCha20Poly1305::chacha20poly1305_encrypt_authenticate($dk, $iv, '', $value);
+  my ($ct, $tag)
+    = Crypt::AuthEnc::ChaCha20Poly1305::chacha20poly1305_encrypt_authenticate($dk, $iv, $name // '', $value);
 
   return join '-', Crypt::Misc::encode_b64($ct), Crypt::Misc::encode_b64($iv), Crypt::Misc::encode_b64($tag);
 }
@@ -745,8 +746,10 @@ Decode bytes to characters with L<Encode>, or return C<undef> if decoding failed
 =head2 decrypt_cookie
 
   my $value = decrypt_cookie $encrypted, 'passw0rd', 'salt';
+  my $value = decrypt_cookie $encrypted, 'passw0rd', 'salt', 'foo';
 
-Decrypt cookie value encrypted with L</encrypt_cookie>, returns the decrypted value or C<undef>.
+Decrypt cookie value encrypted with L</encrypt_cookie>, returns the decrypted value or C<undef>. An optional name can be
+used to bind the value to a specific cookie name.
 
 =head2 deprecated
 
@@ -770,8 +773,9 @@ Encode characters to bytes with L<Encode>.
 =head2 encrypt_cookie
 
   my $encrypted = encrypt_cookie $value, 'passw0rd', 'salt';
+  my $encrypted = encrypt_cookie $value, 'passw0rd', 'salt', 'foo';
 
-Encrypt cookie value.
+Encrypt cookie value. An optional name can be used to bind the value to a specific cookie name.
 
 =head2 extract_usage
 

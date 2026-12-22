@@ -702,6 +702,13 @@ subtest 'encrypt_cookie/decrypt_cookie' => sub {
     is decrypt_cookie($encrypted, 'foo', 'salt'), 'test', 'decrypted';
   };
 
+  subtest 'Roundtrip with name' => sub {
+    my $encrypted = encrypt_cookie('test', 'foo', 'salt', 'bar');
+    is decrypt_cookie($encrypted, 'foo', 'salt', 'bar'), 'test', 'decrypted';
+    is decrypt_cookie($encrypted, 'foo', 'salt', 'baz'), undef,  'wrong name';
+    is decrypt_cookie($encrypted, 'foo', 'salt'), undef, 'no name';
+  };
+
   is decrypt_cookie('test',                                               'foo', 'salt'), undef,  'not encrypted';
   is decrypt_cookie('6Y+LKA==-ROhxLDrUBVkXRKTM-v7Qm+Xgoi1t94GLSHYGkaW==', 'foo', 'salt'), undef,  'wrong tag';
   is decrypt_cookie('6Y+LKA==-ROhxLDrUBVkXRKTm-v7Qm+Xgoi1t94GLSHYGkaw==', 'foo', 'salt'), undef,  'wrong random bytes';

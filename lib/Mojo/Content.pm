@@ -86,7 +86,7 @@ sub parse {
 
   # Not chunked, pass through to second buffer
   else {
-    $self->{real_size} += length $self->{pre_buffer};
+    $self->{real_size} += length $self->{pre_buffer} unless $self->{chunk_state};
     my $limit = $self->is_finished && length($self->{buffer}) > $self->max_leftover_size;
     $self->{buffer} .= $self->{pre_buffer} unless $limit;
     $self->{pre_buffer} = '';
@@ -100,7 +100,7 @@ sub parse {
 
   # Relaxed parsing
   my $headers = $self->headers;
-  my $len     = $headers->content_length // '';
+  my $len     = $self->{chunk_state} ? $self->{real_size} : $headers->content_length // '';
   if ($self->auto_relax && !length $len) {
     my $connection = lc($headers->connection // '');
     $self->relaxed(1) if $connection eq 'close' || !$connection;
@@ -267,6 +267,11 @@ sub _parse_headers {
   my $headers = $self->headers->parse(delete $self->{pre_buffer});
   return unless $headers->is_finished;
   $self->{state} = 'body';
+
+  # Ambiguous framing
+  my ($len, $te) = ($headers->content_length, $headers->transfer_encoding);
+  $self->{ambiguous} = 1
+    if defined $len && $len !~ /^\d+\s*$/ || defined $te && (defined $len || $te !~ /^chunked\s*$/i);
 
   # Take care of leftovers
   my $leftovers = $self->{pre_buffer} = $headers->leftovers;

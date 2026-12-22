@@ -12,6 +12,11 @@
   - Fixed a security issue in Mojolicious::Controller where encrypted cookies were not bound to their name, so values
     could be reused for other encrypted cookies. Note that this invalidates all existing encrypted cookies, so users
     with encrypted sessions will have to log in again.
+  - Fixed a security issue in Mojo::Message::Request where requests with malformed headers, invalid Content-Length
+    values or unsupported Transfer-Encoding values could be used for HTTP request smuggling. Such requests now result
+    in an error and the connection is closed after the response.
+  - Fixed a bug in Mojo::Content where chunked messages could consume data belonging to the following message, if they
+    also had a Content-Length header or were compressed.
   - Fixed a bug in Mojo::Cache where replacing the value of an existing key in a full cache removed another entry.
   - Fixed a bug in Mojo::EventEmitter where an empty list of subscribers counted as having subscribers, so unhandled
     error events were silently ignored. (dex4er)

@@ -124,10 +124,16 @@ sub parse {
   # Check if we can fix things that require all headers
   return $self unless $self->is_finished;
 
+  # Invalid headers (including trailing headers) and ambiguous framing
+  my $headers = $self->headers;
+  unless ($self->{error}) {
+    $self->error({message => 'Bad request header'})  if $headers->{invalid};
+    $self->error({message => 'Bad request framing'}) if $self->content->{ambiguous};
+  }
+
   # Base URL
   my $base = $self->url->base;
   $base->scheme('http') unless $base->scheme;
-  my $headers = $self->headers;
   if (!$base->host && (my $host = $headers->host)) { $base->host_port($host) }
 
   # Basic authentication

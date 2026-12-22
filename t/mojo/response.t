@@ -696,6 +696,37 @@ subtest 'Parse HTTP 1.1 chunked gzip compressed response' => sub {
   is $res->body,                       $uncompressed,         'right content';
 };
 
+subtest 'Parse pipelined HTTP 1.1 chunked gzip compressed responses' => sub {
+  my $uncompressed = 'abc' x 1000;
+  my $compressed   = gzip $uncompressed;
+  my $res          = Mojo::Message::Response->new;
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Connection: keep-alive\x0d\x0a");
+  $res->parse("Content-Encoding: gzip\x0d\x0a");
+  $res->parse("Transfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  $res->parse(sprintf('%x', length $compressed) . "\x0d\x0a$compressed\x0d\x0a");
+  $res->parse("0\x0d\x0a\x0d\x0aHTTP/1.1 404 Not Found\x0d\x0a\x0d\x0a");
+  ok $res->is_finished, 'response is finished';
+  ok !$res->error,      'no error';
+  is $res->code,                    200,                                      'right status';
+  is $res->headers->content_length, length($uncompressed),                    'right "Content-Length" value';
+  is $res->body,                    $uncompressed,                            'right content';
+  is $res->content->leftovers,      "HTTP/1.1 404 Not Found\x0d\x0a\x0d\x0a", 'right leftovers';
+};
+
+subtest 'Parse pipelined HTTP 1.1 chunked responses with "Content-Length" header' => sub {
+  my $res = Mojo::Message::Response->new;
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Transfer-Encoding: chunked\x0d\x0a");
+  $res->parse("Content-Length: 30\x0d\x0a\x0d\x0a");
+  $res->parse("5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0aHTTP/1.1 404 Not Found\x0d\x0a\x0d\x0a");
+  ok $res->is_finished, 'response is finished';
+  ok !$res->error,      'no error';
+  is $res->code,               200,                                      'right status';
+  is $res->body,               'Hello',                                  'right content';
+  is $res->content->leftovers, "HTTP/1.1 404 Not Found\x0d\x0a\x0d\x0a", 'right leftovers';
+};
+
 subtest 'Parse HTTP 1.1 chunked SSE response' => sub {
   my $res = Mojo::Message::Response->new;
   my @events;

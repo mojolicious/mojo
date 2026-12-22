@@ -303,6 +303,24 @@ subtest 'Pipelined' => sub {
   like $buffer, qr/Mojo$/, 'transactions were pipelined';
 };
 
+subtest 'Pipelined with invalid header' => sub {
+  my $daemon = Mojo::Server::Daemon->new({listen => ['http://127.0.0.1'], silent => 1});
+  my $port   = $daemon->start->ports->[0];
+  my $buffer = '';
+  Mojo::IOLoop->client(
+    {port => $port} => sub {
+      my ($loop, $err, $stream) = @_;
+      $stream->on(read  => sub { $buffer .= pop });
+      $stream->on(close => sub { Mojo::IOLoop->stop });
+      $stream->write("GET /pipeline1/ HTTP/1.1\x0d\x0a \x0d\x0aGET /pipeline2/ HTTP/1.1\x0d\x0a\x0d\x0a");
+    }
+  );
+  Mojo::IOLoop->start;
+  my @responses = $buffer =~ /(HTTP\/1\.1 \d+)/g;
+  is scalar @responses, 1, 'one response';
+  like $buffer, qr/Connection: close/, 'connection has been closed';
+};
+
 subtest 'Throttling' => sub {
   my $daemon = Mojo::Server::Daemon->new(app => $app, listen => ['http://127.0.0.1'], max_clients => 23, silent => 1);
   is scalar @{$daemon->acceptors},               0,  'no active acceptors';

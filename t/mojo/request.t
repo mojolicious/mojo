@@ -95,6 +95,121 @@ subtest 'Parse broken start-line' => sub {
   ok !$req->is_limit_exceeded, 'limit is not exceeded';
 };
 
+subtest 'Parse broken HTTP 1.1 message with invalid header' => sub {
+  subtest 'Missing colon' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aFoo\x0d\x0aContent-Length: 5\x0d\x0a\x0d\x0aHello");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request header', 'right error';
+    ok !$req->is_limit_exceeded, 'limit is not exceeded';
+  };
+
+  subtest 'Whitespace before colon' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Length : 5\x0d\x0a\x0d\x0aHello");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request header', 'right error';
+  };
+
+  subtest 'Whitespace before first header' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0a \x0d\x0aContent-Length: 5\x0d\x0a\x0d\x0aHello");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request header', 'right error';
+  };
+
+  subtest 'Missing colon in trailing headers' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+    $req->parse("5\x0d\x0aHello\x0d\x0a0\x0d\x0aFoo\x0d\x0a\x0d\x0a");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request header', 'right error';
+  };
+};
+
+subtest 'Parse broken HTTP 1.1 message with invalid Content-Length' => sub {
+  subtest 'Negative' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Length: -5\x0d\x0a\x0d\x0aHello");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request framing', 'right error';
+    ok !$req->is_limit_exceeded, 'limit is not exceeded';
+  };
+
+  subtest 'Not an integer' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Length: 1e1\x0d\x0a\x0d\x0aHelloWorld");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request framing', 'right error';
+  };
+
+  subtest 'Multiple values' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Length: 5\x0d\x0aContent-Length: 5\x0d\x0a\x0d\x0aHello");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request framing', 'right error';
+  };
+};
+
+subtest 'Parse broken HTTP 1.1 message with invalid Transfer-Encoding' => sub {
+  subtest 'Unsupported' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse(
+      "POST / HTTP/1.1\x0d\x0aTransfer-Encoding: xchunked\x0d\x0a\x0d\x0a5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request framing', 'right error';
+    ok !$req->is_limit_exceeded, 'limit is not exceeded';
+  };
+
+  subtest 'Not chunked last' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse(
+      "POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked, gzip\x0d\x0a\x0d\x0a5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request framing', 'right error';
+  };
+
+  subtest 'With Content-Length' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0aContent-Length: 30\x0d\x0a\x0d\x0a");
+    $req->parse("5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0aGET /foo HTTP/1.1\x0d\x0a\x0d\x0a");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request framing', 'right error';
+    is $req->body,             'Hello',               'right content';
+  };
+
+  subtest 'With Content-Length (multipart)' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: multipart/form-data; boundary=xx\x0d\x0a");
+    $req->parse("Transfer-Encoding: chunked\x0d\x0aContent-Length: 30\x0d\x0a\x0d\x0a");
+    $req->parse("3d\x0d\x0a--xx\x0d\x0aContent-Disposition: form-data; name=\"a\"\x0d\x0a\x0d\x0a");
+    $req->parse("b\x0d\x0a--xx--\x0d\x0a\x0d\x0a0\x0d\x0a\x0d\x0a");
+    ok $req->is_finished,           'request is finished';
+    ok $req->content->is_multipart, 'multipart content';
+    is $req->error->{message}, 'Bad request framing', 'right error';
+  };
+
+  subtest 'Different case' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse(
+      "POST / HTTP/1.1\x0d\x0aTransfer-Encoding: Chunked\x0d\x0a\x0d\x0a5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a");
+    ok $req->is_finished, 'request is finished';
+    ok !$req->error,      'no error';
+    is $req->body, 'Hello', 'right content';
+  };
+};
+
+subtest 'Parse pipelined HTTP 1.1 chunked messages with "Content-Length" trailing header' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  $req->parse("5\x0d\x0aHello\x0d\x0a0\x0d\x0aContent-Length: 30\x0d\x0a\x0d\x0a");
+  $req->parse("GET /foo HTTP/1.1\x0d\x0a\x0d\x0a");
+  ok $req->is_finished, 'request is finished';
+  ok !$req->error,      'no error';
+  is $req->body,               'Hello',                             'right content';
+  is $req->content->leftovers, "GET /foo HTTP/1.1\x0d\x0a\x0d\x0a", 'right leftovers';
+};
+
 subtest 'Parse broken HTTP 1.1 message with header exceeding line limit' => sub {
   my $req = Mojo::Message::Request->new;
   $req->parse("GET / HTTP/1.1\x0d\x0a");
@@ -684,7 +799,7 @@ subtest 'Parse HTTP 1.1 chunked request with trailing headers' => sub {
   my $req = Mojo::Message::Request->new;
   $req->parse("POST /foo/bar/baz.html?foo=13&bar=23 HTTP/1.1\x0d\x0a");
   $req->parse("Content-Type: text/plain\x0d\x0a");
-  $req->parse("Transfer-Encoding: whatever\x0d\x0a");
+  $req->parse("Transfer-Encoding: chunked\x0d\x0a");
   $req->parse("Trailer: X-Trailer1; X-Trailer2\x0d\x0a\x0d\x0a");
   $req->parse("4\x0d\x0a");
   $req->parse("abcd\x0d\x0a");

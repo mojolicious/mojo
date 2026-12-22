@@ -114,6 +114,15 @@ subtest 'Client side TLS options' => sub {
     ok !$tx->error, 'no error';
   };
 
+  subtest 'Disabling insecure mode again' => sub {
+    my $ua = Mojo::UserAgent->new(ioloop => Mojo::IOLoop->singleton, insecure => 1, max_connections => 0);
+    my $tx = $ua->get("https://127.0.0.1:$port");
+    ok !$tx->error, 'no error';
+    is_deeply $ua->tls_options, {}, 'options have not been changed';
+    $tx = $ua->insecure(0)->get("https://127.0.0.1:$port");
+    like $tx->error->{message}, qr/certificate verify failed/, 'has error';
+  };
+
   subtest 'Setting acceptable protocol version' => sub {
     my $ua = Mojo::UserAgent->new(ioloop => Mojo::IOLoop->singleton);
     $ua->tls_options({SSL_version => 'TLSv1_3'});

@@ -116,7 +116,7 @@ sub _connect {
   # TLS
   if ($options{tls} = $proto eq 'https') {
     map { $options{"tls_$_"} = $self->$_ } qw(ca cert key);
-    $options{tls_options} = $self->tls_options;
+    $options{tls_options} = {%{$self->tls_options}};
     $options{tls_options}{SSL_verify_mode} = 0x00 if $self->insecure;
   }
 

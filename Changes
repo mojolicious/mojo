@@ -25,6 +25,8 @@
   - Fixed a bug in Mojo::Log where forked processes, like Prefork workers, shared the log file handle, so locking
     did not work and long log messages from different processes could get mixed up.
   - Fixed a bug in Mojo::Cache where replacing the value of an existing key in a full cache removed another entry.
+  - Fixed a bug in Mojo::UserAgent where disabling the insecure attribute did not re-enable TLS certificate
+    verification.
   - Fixed a bug in Mojo::EventEmitter where an empty list of subscribers counted as having subscribers, so unhandled
     error events were silently ignored. (dex4er)
   - Fixed a bug in Mojo::Content where server-sent events were not parsed from chunked or compressed responses.

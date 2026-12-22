@@ -3,6 +3,8 @@
   - Added name argument to encrypt_cookie and decrypt_cookie functions in Mojo::Util.
   - Changed Mojolicious to log the reminder about the insecure default secret passphrase with the warn level, so it is
     also visible in production.
+  - Reverted a previous change to Mojolicious::Routes where routes added, removed or renamed after the first lookup
+    were found by url_for, since routes are considered final once the application has started handling requests.
   - Improved routing and rendering performance by keeping recently used entries in Mojo::Cache, so popular routes are
     not removed from the cache by many distinct paths, like "/user/:id" with many ids.
   - Fixed a security issue in Mojo::Server::Daemon where WebSocket clients could use large amounts of memory by sending

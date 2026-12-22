@@ -70,7 +70,6 @@ sub methods {
 sub name {
   my $self = shift;
   return $self->{name} unless @_;
-  _invalidate($self);
   @$self{qw(name custom)} = (shift, 1);
   return $self;
 }
@@ -230,7 +229,7 @@ sub _candidates {
 }
 
 sub _invalidate {
-  for (my $route = shift; $route; $route = $route->parent) { delete @$route{qw(prefixes reverse)} }
+  for (my $route = shift; $route; $route = $route->parent) { delete $route->{prefixes} }
 }
 
 # Text one of the paths matched by this route has to start with (undef if it could be anything)

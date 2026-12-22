@@ -28,6 +28,8 @@
     (dex4er)
   - Fixed a bug in Test::Mojo where sse_finish_ok waited for more data from the server, until a timeout closed the
     connection. (dex4er)
+  - Fixed a bug in Mojo::Server::Hypnotoad where a stopped server still managed zero downtime software upgrades, so it
+    could kill the new server after a hot deployment if its workers took longer than upgrade_timeout to stop. (dex4er)
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

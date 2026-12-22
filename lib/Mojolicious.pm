@@ -45,7 +45,7 @@ has secrets            => sub {
   my $self = shift;
 
   # Warn developers about insecure default
-  $self->log->trace('Your secret passphrase needs to be changed (see FAQ for more)');
+  $self->log->warn('Your secret passphrase needs to be changed (see FAQ for more)');
 
   # Default to moniker
   return [$self->moniker];
@@ -513,11 +513,11 @@ endpoints for your application. Routes are considered final once the application
   my $secrets = $app->secrets;
   $app        = $app->secrets([$bytes]);
 
-Secret passphrases used for signed cookies and the like, defaults to the L</"moniker"> of this application, which is
-not very secure, so you should change it!!! As long as you are using the insecure default there will be debug messages
-in the log file reminding you to change your passphrase. Only the first passphrase is used to create new signatures,
-but all of them for verification. So you can increase security without invalidating all your existing signed cookies by
-rotating passphrases, just add new ones to the front and remove old ones from the back.
+Secret passphrases used for signed cookies and the like, defaults to the L</"moniker"> of this application, which is not
+very secure, so you should change it!!! As long as you are using the insecure default there will be warnings in the log
+file reminding you to change your passphrase. Only the first passphrase is used to create new signatures, but all of
+them for verification. So you can increase security without invalidating all your existing signed cookies by rotating
+passphrases, just add new ones to the front and remove old ones from the back.
 
   # Rotate passphrases
   $app->secrets(['new_passw0rd', 'old_passw0rd', 'very_old_passw0rd']);

@@ -24,7 +24,7 @@ app->defaults(default => 23);
 app->log->level('trace')->unsubscribe('message');
 my $logs = app->log->capture('trace');
 is app->secrets->[0], app->moniker, 'secret defaults to moniker';
-like $logs, qr/Your secret passphrase needs to be changed/, 'right message';
+like $logs, qr/\[warn\] Your secret passphrase needs to be changed/, 'right message';
 undef $logs;
 
 # Test helpers

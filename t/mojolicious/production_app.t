@@ -176,4 +176,13 @@ subtest 'MojoliciousTest::Baz::index (controller class precedence)' => sub {
     ->content_is('Production namespace has low precedence!');
 };
 
+subtest 'Insecure default secret' => sub {
+  local $ENV{MOJO_LOG_LEVEL};
+  my $app  = Mojolicious->new;
+  my $logs = $app->log->capture;
+  is $app->log->level,   'info',        'right level';
+  is $app->secrets->[0], $app->moniker, 'secret defaults to moniker';
+  like $logs, qr/\[warn\] Your secret passphrase needs to be changed/, 'right message';
+};
+
 done_testing();

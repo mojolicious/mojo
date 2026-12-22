@@ -34,6 +34,8 @@
     kept running until graceful_timeout ran out. (dex4er)
   - Fixed a bug in Mojo::Server::Prefork where the manager could shut down, if a worker stopped before its heartbeat
     had been read.
+  - Fixed a bug in Mojo::Server::Daemon where WebSocket transactions did not get a finish event if the connection was
+    closed before the handshake response had been sent. (dex4er)
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

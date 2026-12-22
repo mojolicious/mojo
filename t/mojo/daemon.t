@@ -410,7 +410,7 @@ subtest 'Connection closed before WebSocket handshake response' => sub {
   $app->routes->websocket(
     '/' => sub {
       my $c = shift->render_later;
-      $c->stash(controller => $c)->tx->on(
+      $c->tx->on(
         finish => sub {
           my ($ws, $code) = @_;
           push @finish, $code;

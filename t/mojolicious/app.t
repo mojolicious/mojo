@@ -513,6 +513,20 @@ $t->get_ok('/..%5C..%5Cmojolicious%5Csecret.txt')
   ->header_is(Server => 'Mojolicious (Perl)')
   ->content_like(qr/Page Not Found/);
 
+# Try to access a file which is not under the web root via path traversal
+# (escaped slashes)
+$t->get_ok('/assets%2F..%2F..%2Fsecret.txt')
+  ->status_is(404)
+  ->header_is(Server => 'Mojolicious (Perl)')
+  ->content_like(qr/Page Not Found/);
+
+# Try to access a file which is not under the web root via path traversal
+# (mixed slashes)
+$t->get_ok('/assets/..%2F..%2Fsecret.txt')
+  ->status_is(404)
+  ->header_is(Server => 'Mojolicious (Perl)')
+  ->content_like(qr/Page Not Found/);
+
 # Check that backslashes in query or fragment parts don't block access
 $t->get_ok('/another/file?one=\\1#two=\\2')->status_is(200)->content_like(qr/Hello Mojolicious!/);
 

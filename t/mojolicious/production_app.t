@@ -144,6 +144,20 @@ subtest 'Path traversal in production mode (escaped backslashes)' => sub {
     ->content_like(qr/Page Not Found/);
 };
 
+subtest 'Path traversal in production mode (escaped slashes)' => sub {
+  $t->get_ok('/assets%2F..%2F..%2Fsecret.txt')
+    ->status_is(404)
+    ->header_is(Server => 'Mojolicious (Perl)')
+    ->content_like(qr/Page Not Found/);
+};
+
+subtest 'Path traversal in production mode (mixed slashes)' => sub {
+  $t->get_ok('/assets/..%2F..%2Fsecret.txt')
+    ->status_is(404)
+    ->header_is(Server => 'Mojolicious (Perl)')
+    ->content_like(qr/Page Not Found/);
+};
+
 subtest 'Backslashes in query or fragment parts in production mode' => sub {
   $t->get_ok('/hello.txt?one=\\1#two=\\2')->status_is(200)->content_like(qr/Hello Mojo from a static file!/);
 };

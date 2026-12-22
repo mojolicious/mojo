@@ -84,6 +84,20 @@ subtest 'Path traversal in testing mode (escaped backslashes)' => sub {
     ->content_like(qr/Testing not found/);
 };
 
+subtest 'Path traversal in testing mode (escaped slashes)' => sub {
+  $t->get_ok('/assets%2F..%2F..%2Fsecret.txt')
+    ->status_is(404)
+    ->header_is(Server => 'Mojolicious (Perl)')
+    ->content_like(qr/Testing not found/);
+};
+
+subtest 'Path traversal in testing mode (mixed slashes)' => sub {
+  $t->get_ok('/assets/..%2F..%2Fsecret.txt')
+    ->status_is(404)
+    ->header_is(Server => 'Mojolicious (Perl)')
+    ->content_like(qr/Testing not found/);
+};
+
 subtest 'Backslashes in query or fragment parts in testing mode' => sub {
   $t->get_ok('/hello.txt?one=\\1#two=\\2')->status_is(200)->content_like(qr/Hello Mojo from a static file!/);
 };

@@ -11,11 +11,13 @@ use Time::HiRes     qw(time);
 has color  => sub { $ENV{MOJO_LOG_COLOR} };
 has format => sub { $_[0]->short ? \&_short : $_[0]->color ? \&_color : \&_default };
 has handle => sub {
+  my $self = shift;
 
   # STDERR
-  return \*STDERR unless my $path = shift->path;
+  return \*STDERR unless my $path = $self->path;
 
-  # File
+  # File (reopened in forked processes)
+  $self->{pid} = $$;
   return Mojo::File->new($path)->open('>>');
 };
 has history          => sub { [] };
@@ -36,6 +38,7 @@ my %COLORS = (warn => ['yellow'], error => ['red'], fatal => ['white on_red']);
 sub append {
   my ($self, $msg) = @_;
 
+  delete @$self{qw(handle pid)} if ($self->{pid} // $$) != $$;
   return unless my $handle = $self->handle;
   flock $handle, LOCK_EX;
   $handle->print(encode('UTF-8', $msg)) or croak "Can't write to log: $!";
@@ -209,7 +212,8 @@ A callback for formatting log messages.
   my $handle = $log->handle;
   $log       = $log->handle(IO::Handle->new);
 
-Log filehandle used by default L</"message"> event, defaults to opening L</"path"> or C<STDERR>.
+Log filehandle used by default L</"message"> event, defaults to opening L</"path"> or C<STDERR>. Note that L</"path">
+will be opened again in forked processes, so locking works between them.
 
 =head2 history
 

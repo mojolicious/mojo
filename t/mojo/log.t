@@ -1,6 +1,7 @@
 use Mojo::Base -strict;
 
 use Test::More;
+use Config;
 use Mojo::File qw(path tempdir);
 use Mojo::Log;
 use Mojo::Util  qw(decode);
@@ -23,6 +24,24 @@ subtest 'Logging to file' => sub {
   like $content,   qr/\[.*\] \[\d+\] \[error\] This too/,                                     'right error message';
   unlike $content, qr/\[.*\] \[\d+\] \[debug\] Does not work/,                                'no debug message';
   unlike $content, qr/\[.*\] \[\d+\] \[debug\] And this too\n/,                               'right debug message';
+};
+
+subtest 'Logging to file from forked process' => sub {
+  plan skip_all => 'Real fork is required!' if $Config{d_pseudofork};
+  my $path = $dir->child('fork.log');
+  my $log  = Mojo::Log->new(path => $path);
+  $log->info('Parent');
+  my $handle = $log->handle;
+  die "Can't fork: $!" unless defined(my $pid = fork);
+  unless ($pid) {
+    $log->info('Child');
+    exit($log->handle == $handle ? 1 : 0);
+  }
+  waitpid $pid, 0;
+  is $?, 0, 'child process opened log file again';
+  $log->info('Parent again');
+  is $log->handle, $handle, 'same handle';
+  like $path->slurp, qr/\[info\] Parent\n.*\[info\] Child\n.*\[info\] Parent again\n/s, 'right messages';
 };
 
 subtest 'Logging to STDERR' => sub {

@@ -125,6 +125,25 @@ subtest 'Parse broken HTTP 1.1 message with invalid header' => sub {
     ok $req->is_finished, 'request is finished';
     is $req->error->{message}, 'Bad request header', 'right error';
   };
+
+  subtest 'Bare carriage return' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aFoo: a\x0dContent-Length: 5\x0d\x0a\x0d\x0aHello");
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message},       'Bad request header',  'right error';
+    is $req->headers->header('Foo'), 'a Content-Length: 5', 'right "Foo" value';
+  };
+};
+
+subtest 'Parse HTTP 1.1 multipart request with bare carriage return in part header' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: multipart/form-data; boundary=xx\x0d\x0a");
+  $req->parse("Content-Length: 71\x0d\x0a\x0d\x0a--xx\x0d\x0aContent-Disposition: form-data; name=\"a\"\x0d\x0a");
+  $req->parse("Foo: b\x0dc\x0d\x0a\x0d\x0ad\x0d\x0a--xx--\x0d\x0a");
+  ok $req->is_finished, 'request is finished';
+  ok !$req->error,      'no error';
+  is $req->param('a'),                                  'd',   'right value';
+  is $req->content->parts->[0]->headers->header('Foo'), 'b c', 'right "Foo" value';
 };
 
 subtest 'Parse broken HTTP 1.1 message with invalid Content-Length' => sub {

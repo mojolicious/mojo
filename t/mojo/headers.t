@@ -304,4 +304,13 @@ subtest 'Invalid characters' => sub {
   like $@, qr/Invalid characters in Bar header/, 'right error';
 };
 
+subtest 'Parse headers with bare carriage returns' => sub {
+  my $headers = Mojo::Headers->new;
+  $headers->parse("Foo: a\x0db\x0d\x0aBar\x0dBaz: c\x0d\x0aYada: d\x0d\x0a e\x0df\x0d\x0a\x0d\x0a");
+  ok $headers->is_finished, 'parser is finished';
+  is $headers->header('Foo'),     'a b',   'right value';
+  is $headers->header('Bar Baz'), 'c',     'right value';
+  is $headers->header('Yada'),    'd e f', 'right value';
+};
+
 done_testing();

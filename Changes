@@ -17,6 +17,8 @@
     in an error and the connection is closed after the response.
   - Fixed a bug in Mojo::Content where chunked messages could consume data belonging to the following message, if they
     also had a Content-Length header or were compressed.
+  - Fixed a bug in Mojo::Headers where parsing a bare carriage return in a header value caused an exception, which
+    could leave server and client connections hanging until they timed out.
   - Fixed a bug in Mojo::Cache where replacing the value of an existing key in a full cache removed another entry.
   - Fixed a bug in Mojo::EventEmitter where an empty list of subscribers counted as having subscribers, so unhandled
     error events were silently ignored. (dex4er)

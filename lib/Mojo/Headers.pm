@@ -141,13 +141,16 @@ sub parse {
     }
 
     # New header
-    if ($line =~ /^(\S[^:]*)(?<!\s):\s*(.*)$/) { push @$headers, [$1, $2] }
+    if ($line =~ /^(\S[^:\x0d]*)(?<!\s):\s*([^\x0d]*)$/) { push @$headers, [$1, $2] }
 
-    # New header (invalid whitespace before colon)
-    elsif ($line =~ /^(\S[^:]*):\s*(.*)$/) { push @$headers, [$1, $2]; $self->{invalid} = 1 }
+    # New header (invalid whitespace before colon or bare carriage return)
+    elsif (($line =~ tr/\x0d/ /r) =~ /^(\S[^:]*):\s*(.*)$/) { push @$headers, [$1, $2]; $self->{invalid} = 1 }
 
     # Multi-line
-    elsif (@$headers && $line =~ s/^\s+//) { $headers->[-1][1] .= " $line" }
+    elsif (@$headers && $line =~ s/^\s+//) {
+      $self->{invalid} = 1 if $line =~ tr/\x0d/ /;
+      $headers->[-1][1] .= " $line";
+    }
 
     # Empty line (or invalid line)
     else {

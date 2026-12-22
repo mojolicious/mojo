@@ -316,6 +316,18 @@ subtest 'Parse full HTTP 1.1 response (broken Content-Length)' => sub {
   is $res->content->leftovers,      'Hello World!', 'content in leftovers';
 };
 
+subtest 'Parse full HTTP 1.1 response (bare carriage return)' => sub {
+  my $res = Mojo::Message::Response->new;
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("X-Foo: a\x0db\x0d\x0aContent-Length: 12\x0d\x0a\x0d\x0a");
+  $res->parse('Hello World!');
+  ok $res->is_finished, 'response is finished';
+  ok !$res->error,      'no error';
+  is $res->code,                     200,            'right status';
+  is $res->headers->header('X-Foo'), 'a b',          'right "X-Foo" value';
+  is $res->body,                     'Hello World!', 'right content';
+};
+
 subtest 'Parse full HTTP 1.1 response (100 Continue)' => sub {
   my $res = Mojo::Message::Response->new;
   $res->content->on(body => sub { shift->headers->header('X-Body' => 'one') });

@@ -1,5 +1,6 @@
 
 9.56  UNRELEASED
+  - Added EXPERIMENTAL max_params attribute to Mojo::Message.
   - Added name argument to encrypt_cookie and decrypt_cookie functions in Mojo::Util.
   - Changed Mojolicious to log the reminder about the insecure default secret passphrase with the warn level, so it is
     also visible in production.
@@ -12,6 +13,8 @@
   - Fixed a security issue in Mojolicious::Controller where encrypted cookies were not bound to their name, so values
     could be reused for other encrypted cookies. Note that this invalidates all existing encrypted cookies, so users
     with encrypted sessions will have to log in again.
+  - Fixed a security issue where urlencoded requests with many tiny parameters could use large amounts of memory. The
+    number of parameters is now limited to 1000 by default.
   - Fixed a security issue in Mojo::Message::Request where requests with malformed headers, invalid Content-Length
     values or unsupported Transfer-Encoding values could be used for HTTP request smuggling. Such requests now result
     in an error and the connection is closed after the response.

@@ -364,6 +364,31 @@ subtest 'Parse HTTP 1.1 multipart request exceeding part limit' => sub {
   };
 };
 
+subtest 'Parse HTTP 1.1 urlencoded request exceeding parameter limit' => sub {
+  local $ENV{MOJO_MAX_PARAMS} = 3;
+  my $head = "POST / HTTP/1.1\x0d\x0aContent-Type: application/x-www-form-urlencoded\x0d\x0a";
+
+  subtest 'Within limit' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("${head}Content-Length: 11\x0d\x0a\x0d\x0aa=1&b=2&c=3");
+    ok $req->is_finished, 'request is finished';
+    is_deeply $req->body_params->names, [qw(a b c)], 'right names';
+    ok !$req->is_limit_exceeded, 'limit is not exceeded';
+    is $req->error, undef, 'no error';
+  };
+
+  subtest 'Exceeding limit' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("${head}Content-Length: 15\x0d\x0a\x0d\x0aa=1&b=2&c=3&d=4");
+    ok $req->is_finished, 'request is finished';
+    is $req->error, undef, 'no error';
+    is_deeply $req->body_params->names, [], 'no names';
+    ok $req->is_limit_exceeded, 'limit is exceeded';
+    is $req->error->{message}, 'Maximum number of parameters exceeded', 'right error';
+    is $req->param('a'),       undef,                                   'no value';
+  };
+};
+
 subtest 'Parse HTTP 1.1 start-line, no headers and body' => sub {
   my $req = Mojo::Message::Request->new;
   $req->parse("GET / HTTP/1.1\x0d\x0a\x0d\x0a");

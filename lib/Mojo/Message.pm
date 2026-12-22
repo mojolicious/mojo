@@ -15,6 +15,7 @@ has content          => sub { Mojo::Content::Single->new };
 has default_charset  => 'UTF-8';
 has max_line_size    => sub { $ENV{MOJO_MAX_LINE_SIZE} || 8192 };
 has max_message_size => sub { $ENV{MOJO_MAX_MESSAGE_SIZE} // 16777216 };
+has max_params       => sub { $ENV{MOJO_MAX_PARAMS} || 1000 };
 has version          => '1.1';
 
 sub body {
@@ -41,7 +42,11 @@ sub body_params {
   # "application/x-www-form-urlencoded"
   my $type = $self->headers->content_type // '';
   if ($type =~ m!application/x-www-form-urlencoded!i) {
-    $params->parse($self->content->asset->slurp);
+    my $body = $self->content->asset->slurp;
+
+    # Check number of parameters
+    return $self->_limit('Maximum number of parameters exceeded') && $params if ($body =~ tr/&//) >= $self->max_params;
+    $params->parse($body);
   }
 
   # "multipart/form-data"
@@ -370,6 +375,15 @@ Maximum message size in bytes, defaults to the value of the C<MOJO_MAX_MESSAGE_S
 C<16777216> (16MiB). Setting the value to C<0> will allow messages of indefinite size. Note that this limit also applies
 to the decompressed size of compressed content.
 
+=head2 max_params
+
+  my $max = $msg->max_params;
+  $msg    = $msg->max_params(1024);
+
+Maximum number of C<application/x-www-form-urlencoded> parameters to parse from message body, defaults to the value of
+the C<MOJO_MAX_PARAMS> environment variable or C<1000>. Note that this attribute is B<EXPERIMENTAL> and might change
+without warning!
+
 =head2 version
 
   my $version = $msg->version;
@@ -553,8 +567,8 @@ Check if message parser/generator is finished.
 
   my $bool = $msg->is_limit_exceeded;
 
-Check if message has exceeded L</"max_line_size">, L</"max_message_size">, L<Mojo::Content/"max_buffer_size">,
-L<Mojo::Content::MultiPart/"max_parts"> or L<Mojo::Headers/"max_line_size">.
+Check if message has exceeded L</"max_line_size">, L</"max_message_size">, L</"max_params">,
+L<Mojo::Content/"max_buffer_size">, L<Mojo::Content::MultiPart/"max_parts"> or L<Mojo::Headers/"max_line_size">.
 
 =head2 json
 

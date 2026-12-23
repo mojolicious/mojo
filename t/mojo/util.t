@@ -578,6 +578,7 @@ subtest 'network_contains' => sub {
   ok network_contains('::ffff:0:0/96',                '::ffff:10.10.10.10'),            'v6 network contains addresss';
   ok network_contains('::ffff:127.0.0.0/120',         '::ffff:127.0.0.255'),            'v6 network contains addresss';
   ok network_contains('::ffff:10.10.10.8/127',        '::ffff:10.10.10.9'),             'v6 network contains addresss';
+  ok network_contains('fc00::/7',                     'fc00::c0:ff:ee'),                'v6 network contains addresss';
 
   ok !network_contains('::1/0', '::'),                                         'v6 network does not contain address';
   ok !network_contains('::1',   '::2'),                                        'v6 network does not contain address';
@@ -597,6 +598,8 @@ subtest 'network_contains' => sub {
   ok !network_contains('::ffff:0:0/96',         '::fffe:0a0a:0a0a'),      'v6 network does not contain address';
   ok !network_contains('::ffff:127.0.0.0/120',  '::ffff:127.0.1.255'),    'v6 network does not contain address';
   ok !network_contains('::ffff:10.10.10.8/127', '::ffff:10.10.10.12'),    'v6 network does not contain address';
+  ok !network_contains('fc00::/7',              'fc::c0:ff:ee'),          'v6 network does not contain address';
+  ok !network_contains('fc00::/7',              '::1'),                   'v6 network does not contain address';
 };
 
 subtest 'tablify' => sub {

@@ -172,7 +172,12 @@ subtest Fatal => sub {
 };
 
 subtest '"debug.html.ep" route suggestion' => sub {
-  $t->get_ok('/does_not_exist')->status_is(404)->element_exists('nav')->content_like(qr!/does_not_exist!);
+  $t->get_ok('/does_not_exist')
+    ->status_is(404)
+    ->element_exists('nav')
+    ->element_exists('script[src^=/mojo/mojo.js?v=][type=module]')
+    ->element_exists('.badge.text-bg-secondary')
+    ->content_like(qr!/does_not_exist!);
 };
 
 subtest '"debug.html.ep" route suggestion' => sub {
@@ -381,12 +386,8 @@ subtest 'Text exceptions' => sub {
 };
 
 subtest 'Bundled static files' => sub {
-  $t->get_ok('/mojo/highlight.js/highlight.min.js')->status_is(200)->content_type_is('application/javascript');
-  $t->get_ok('/mojo/highlight.js/mojolicious.min.js')->status_is(200)->content_type_is('application/javascript');
-  $t->get_ok('/mojo/highlight.js/highlight-mojo-dark.css')->status_is(200)->content_type_is('text/css');
-
-  $t->get_ok('/mojo/bootstrap/bootstrap.js')->status_is(200)->content_type_is('application/javascript');
-  $t->get_ok('/mojo/bootstrap/bootstrap.css')->status_is(200)->content_type_is('text/css');
+  $t->get_ok('/mojo/mojo.js')->status_is(200)->content_type_is('application/javascript');
+  $t->get_ok('/mojo/mojo.css')->status_is(200)->content_type_is('text/css');
 
   $t->get_ok('/mojo/failraptor.png')->status_is(200)->content_type_is('image/png');
   $t->get_ok('/mojo/logo.png')->status_is(200)->content_type_is('image/png');

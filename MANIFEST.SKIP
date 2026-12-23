@@ -6,3 +6,6 @@
 ^blib
 ^pm_to_blib
 \B\.DS_Store
+^node_modules
+^vite\.config\.js$
+^package(-lock)?\.json$

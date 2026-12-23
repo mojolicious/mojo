@@ -1,0 +1,204 @@
+html {
+  height:100%;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, 
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+}
+main {
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+.navbar {
+  --bs-navbar-padding-x: 1rem;
+  --bs-navbar-padding-y: .5rem;
+}
+:not(pre) > code {
+  background-color: #eef9ff;
+  border: solid #cce4ff 1px;
+  border-radius: .25rem;
+  color: #333;
+  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  padding: 0.4em;
+}
+h2 {
+  font-weight: 300;
+  font-size: 2em;
+}
+pre {
+  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  margin: 0;
+  white-space: pre-wrap;
+}
+pre > code {
+  display: block;
+  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  margin-bottom: 0.7em;
+  margin-top: 0.7em;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+td {
+  padding: 0.5em;
+}
+th {
+  padding-left: 1em;
+}
+.border-radius-bottom {
+  border-radius: 0 0 .25rem .25rem;
+}
+.border-radius-both {
+  border-radius: .25rem;
+}
+.border-radius-top {
+  border-radius: .25rem .25rem 0 0;
+}
+.box {
+  background-color: #fff;
+  border: 1px solid #e1e4e8;
+  overflow: hidden;
+  padding: 1em;
+  width: 100%;
+}
+.code {
+  background-color: #282c34;;
+  background: url(../../lib/Mojolicious/resources/public/mojo/pinstripe-dark.png);
+  color: #eee;
+  text-shadow: #333 0 1px 0;
+}
+.context-value {
+  padding: 0;
+  padding-left: 1em;
+}
+.error {
+  color: #fff;
+  font: 1.5em 'Helvetica Neue', Helvetica, sans-serif;
+  font-weight: 300;
+  margin: 0;
+}
+.fixed-table {
+  table-layout: fixed;
+}
+.important {
+  background-color: rgba(47, 48, 50, .75);
+ }
+.key {
+  width: 20%;
+}
+.mojobar {
+  background-color: #1a1a1a;
+}
+.mojobar #navbarNav .nav-link {
+  color: #bbb;
+}
+.mojobar #navbarNav .nav-link:hover {
+  color: #fff;
+}
+.mojobar #navbarNav input[type=search] {
+  background-color: #3a3a3a;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 3px;
+  color: #eee;
+  padding: 6px;
+  margin-left: 1em;
+  transition: all 0.15s;
+}
+.mojobar #navbarNav input[type="search"]:focus {
+  background-color: #fff;
+  color: #111;
+  outline: 0;
+}
+.mojo-divider {
+  padding-bottom: 1em;
+}
+.mojo-copy {
+  font-size: 12px;
+}
+.mojo-copy, .mojo-copy a {
+  color: #777;
+}
+.mojo-footer {
+  background: url(../../lib/Mojolicious/resources/public/mojo/pinstripe-light.png);
+  background-color: #f2ece9;
+  box-shadow: inset 0 10px 10px -5px #ddd;
+  color: #666;
+}
+.mojo-footer a:hover {
+  color: #000;
+  text-decoration: none;
+}
+.mojo-social a {
+  color: #666;
+  font-size: 1.5em;
+  padding: 0.2em;
+}
+.mojo-terminal {
+  background-color: #282c34;
+  border: 0;
+  border-radius: .25rem;
+  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  padding: 1em;
+  width: 100%;
+}
+.mojo-terminal > code {
+  color: #eee;
+  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  line-height: 1.5em;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.no-bottom-border {
+  border-bottom: 0;
+}
+.no-padding {
+  padding: 0;
+}
+.no-top-border {
+  border-top: 0;
+}
+.padded-content {
+  padding: 1em;
+}
+.striped tr:nth-child(odd) .value {
+  background-color: #ddeeff;
+ }
+.striped tr:nth-child(even) .value {
+  background-color: #eef9ff;
+}
+.striped .key {
+  border-right: 1px solid #e1e4e8;
+}
+.striped tr:not(:first-of-type) .value {
+  border-top: solid #cce4ff 1px;
+}
+.striped-grey .value {
+  border-top: solid #e1e4e8 1px;
+}
+.tap {
+  font: 0.5em Verdana, sans-serif;
+  padding: 20px;
+  text-align: center;
+}
+.tap-border-top, #infos {
+  border-top: 1px solid #e1e4e8;
+}
+.tooltip code {
+  background: 0;
+  border: 0;
+  border-radius: 0;
+  color: #eee;
+  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;;
+  padding: 0;
+}
+.value {
+  padding: 1em;
+}
+.value pre {
+  padding-right: 1em;
+}
+.wide {
+  width: 100%;
+}

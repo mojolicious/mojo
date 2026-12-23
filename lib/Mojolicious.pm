@@ -848,8 +848,13 @@ Licensed under the BSD License, L<https://github.com/highlightjs/highlight.js/bl
 
 =head2 Bootstrap
 
-  Copyright 2011-2020 The Bootstrap Authors.
-  Copyright 2011-2020 Twitter, Inc.
+  Copyright (C) 2011-2026 The Bootstrap Authors.
+
+Licensed under the MIT License, L<http://creativecommons.org/licenses/MIT>.
+
+=head2 Popper
+
+  Copyright (C) 2019 Federico Zivolo.
 
 Licensed under the MIT License, L<http://creativecommons.org/licenses/MIT>.
 

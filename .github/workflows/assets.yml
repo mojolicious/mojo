@@ -1,0 +1,24 @@
+name: assets
+on:
+  push:
+    branches:
+      - '*'
+    tags-ignore:
+      - '*'
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: npm ci
+        run: npm ci
+      - name: Build assets
+        run: npm run build
+      - name: Check that the committed assets are up to date
+        run: git status --porcelain lib && test -z "$(git status --porcelain lib)"

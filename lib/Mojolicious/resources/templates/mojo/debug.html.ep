@@ -8,22 +8,8 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="-1">
     %= favicon
-    %= javascript '/mojo/highlight.js/highlight.min.js'
-    %= javascript '/mojo/highlight.js/mojolicious.min.js'
-    %= javascript '/mojo/popper/popper.js'
-    %= javascript '/mojo/bootstrap/bootstrap.js'
-    %= stylesheet '/mojo/bootstrap/bootstrap.css'
-    %= stylesheet '/mojo/highlight.js/highlight-mojo-dark.css'
-    %= stylesheet '/mojo/mojo.css'
-    <script>
-      'use strict';
-      hljs.initHighlightingOnLoad();
-      window.addEventListener('load', () => {
-        for (const tooltip of document.querySelectorAll('[data-bs-toggle="tooltip"]')) {
-          new bootstrap.Tooltip(tooltip);
-        }
-      });
-    </script>
+    %= javascript url_for_file('/mojo/mojo.js')->query(v => $Mojolicious::VERSION), type => 'module'
+    %= stylesheet url_for_file('/mojo/mojo.css')->query(v => $Mojolicious::VERSION)
     <style>
       .fa-copyright {
         line-height: 12px;
@@ -244,7 +230,7 @@
                     </td>
                     <td class="value">
                       % my $name = $route->name;
-                      % my $class = $route->has_custom_name ? 'badge-success' : 'badge-secondary';
+                      % my $class = $route->has_custom_name ? 'text-bg-success' : 'text-bg-secondary';
                       <span class="badge <%= $class %>"><%= $name %></span>
                     </td>
                   </tr>

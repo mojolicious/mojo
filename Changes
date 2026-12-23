@@ -15,6 +15,7 @@
   - Changed Mojo::SSE to skip events without data, as required by the specification.
   - Changed Mojo::EventEmitter so subscribers added while an event is being emitted are only called the next time it is
     emitted.
+  - Updated Bootstrap to version 5.3.9 and highlight.js to version 11.13.0.
   - Improved performance of Server-Sent Events and chunked messages.
   - Improved routing and rendering performance by keeping recently used entries in Mojo::Cache, so popular routes are
     not removed from the cache by many distinct paths, like "/user/:id" with many ids.
@@ -213,6 +214,7 @@
   - Fixed a bug in Mojolicious::Validator where the num check accepted values with a trailing newline.
   - Fixed a bug in Mojo::Transaction::HTTP where connections were kept alive after HTTP/1.0 messages with a
     Transfer-Encoding header, which is not allowed by the specification.
+  - Fixed a bug where route names were invisible on the development mode not found page.
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

@@ -1,0 +1,14 @@
+{
+  "name": "mojolicious",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "watch": "vite build --watch"
+  },
+  "devDependencies": {
+    "bootstrap": "^5.3.9",
+    "highlight.js": "^11.13.0",
+    "vite": "^8.4.0"
+  }
+}

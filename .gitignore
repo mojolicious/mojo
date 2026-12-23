@@ -11,3 +11,4 @@
 !MANIFEST.SKIP
 /META.*
 /MYMETA.*
+node_modules

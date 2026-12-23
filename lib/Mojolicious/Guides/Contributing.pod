@@ -162,6 +162,15 @@ No names outside of C<Mojolicious.pm>.
 
 =back
 
+=head2 Bundled assets
+
+The JavaScript and CSS of the built-in development mode pages are located in C<assets>, and get built with
+L<Vite|https://vite.dev>. Built files are committed to the repository, so installing L<Mojolicious> never requires
+Node.js. After making changes, just rebuild the assets and commit them together with your changes.
+
+  $ npm ci
+  $ npm run build
+
 =head2 Voting Rules
 
 The voting process used to make decisions for the project:

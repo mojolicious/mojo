@@ -926,7 +926,7 @@ addresses must be equivalent.
   # True
   network_contains('10.0.0.0/8', '10.10.10.10');
   network_contains('10.10.10.10', '10.10.10.10');
-  network_contains('fc00::/7', 'fc::c0:ff:ee');
+  network_contains('fc00::/7', 'fc00::c0:ff:ee');
 
   # False
   network_contains('10.0.0.0/29', '10.10.10.10');

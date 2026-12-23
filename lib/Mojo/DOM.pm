@@ -9,15 +9,20 @@ use overload
 
 # "Fry: This snow is beautiful. I'm glad global warming never happened.
 #  Leela: Actually, it did. But thank God nuclear winter canceled it out."
+use Hash::Util::FieldHash qw(fieldhash);
+use List::Util            qw(min);
 use Mojo::Collection;
 use Mojo::DOM::CSS;
 use Mojo::DOM::HTML;
 use Scalar::Util qw(blessed weaken);
 use Storable     qw(dclone);
 
+# Position of the last child that has been used, for every parent (removed together with the parent)
+fieldhash my %LAST;
+
 sub all_text { _text(_nodes($_[0]->tree), $_[0]->xml, 1) }
 
-sub ancestors { _select($_[0]->_collect([_ancestors($_[0]->tree)]), $_[1]) }
+sub ancestors { $_[0]->_collect([_ancestors($_[0]->tree)], $_[1]) }
 
 sub append         { shift->_add(1, @_) }
 sub append_content { shift->_content(1, 0, @_) }
@@ -48,7 +53,7 @@ sub attr {
 
 sub child_nodes { $_[0]->_collect(_nodes($_[0]->tree)) }
 
-sub children { _select($_[0]->_collect(_nodes($_[0]->tree, 1)), $_[1]) }
+sub children { $_[0]->_collect(_nodes($_[0]->tree, 1), $_[1]) }
 
 sub content {
   my $self = shift;
@@ -72,7 +77,7 @@ sub find {
   return $self->_collect($self->_css->select(@_));
 }
 
-sub following       { _select($_[0]->_collect(_siblings($_[0]->tree, 1, 1)), $_[1]) }
+sub following       { $_[0]->_collect(_siblings($_[0]->tree, 1, 1), $_[1]) }
 sub following_nodes { $_[0]->_collect(_siblings($_[0]->tree, 0, 1)) }
 
 sub matches { shift->_css->matches(@_) }
@@ -88,7 +93,7 @@ sub namespace {
 
     # Namespace for prefix
     my $attrs = $node->[2];
-    if ($ns) { $_ eq $ns and return $attrs->{$_} for keys %$attrs }
+    if ($ns) { return $attrs->{$ns} if exists $attrs->{$ns} }
 
     # Namespace attribute
     elsif (defined $attrs->{xmlns}) { return $attrs->{xmlns} }
@@ -111,8 +116,8 @@ sub new_tag {
   return $new;
 }
 
-sub next      { $_[0]->_maybe(_siblings($_[0]->tree, 1, 1, 0)) }
-sub next_node { $_[0]->_maybe(_siblings($_[0]->tree, 0, 1, 0)) }
+sub next      { $_[0]->_maybe(_sibling($_[0]->tree, 1, 1)) }
+sub next_node { $_[0]->_maybe(_sibling($_[0]->tree, 0, 1)) }
 
 sub parent {
   my $self = shift;
@@ -122,14 +127,14 @@ sub parent {
 
 sub parse { ${$_[0]}->parse($_[1]) and return $_[0] }
 
-sub preceding       { _select($_[0]->_collect(_siblings($_[0]->tree, 1, 0)), $_[1]) }
+sub preceding { $_[0]->_collect(_siblings($_[0]->tree, 1, 0), $_[1]) }
 sub preceding_nodes { $_[0]->_collect(_siblings($_[0]->tree, 0)) }
 
 sub prepend         { shift->_add(0, @_) }
 sub prepend_content { shift->_content(0, 0, @_) }
 
-sub previous      { $_[0]->_maybe(_siblings($_[0]->tree, 1, 0, -1)) }
-sub previous_node { $_[0]->_maybe(_siblings($_[0]->tree, 0, 0, -1)) }
+sub previous      { $_[0]->_maybe(_sibling($_[0]->tree, 1, -1)) }
+sub previous_node { $_[0]->_maybe(_sibling($_[0]->tree, 0, -1)) }
 
 sub remove { shift->replace('') }
 
@@ -188,8 +193,7 @@ sub val {
   return $tag eq 'textarea' ? $self->text : $self->{value} if $tag ne 'select';
 
   # "select"
-  my $v = $self->find('option:checked:not([disabled])')->grep(sub { !$_->ancestors('optgroup[disabled]')->size })
-    ->map('val');
+  my $v = $self->find('option:checked:not([disabled], optgroup[disabled] option)')->map('val');
   return exists $self->{multiple} ? $v->size ? $v->to_array : undef : $v->last;
 }
 
@@ -229,7 +233,8 @@ sub _ancestors {
 sub _build { shift->new->tree(shift)->xml(shift) }
 
 sub _collect {
-  my ($self, $nodes) = (shift, shift // []);
+  my ($self, $nodes, $css) = (shift, shift // [], shift);
+  $nodes = $self->_css->_filter($nodes, $css) if $css;
   my $xml = $self->xml;
   return Mojo::Collection->new(map { $self->_build($_, $xml) } @$nodes);
 }
@@ -279,9 +284,18 @@ sub _nodes {
 
 sub _offset {
   my ($parent, $child) = @_;
-  my $i = _start($parent);
-  $_ eq $child ? last : $i++ for @$parent[$i .. $#$parent];
-  return $i;
+
+  # Siblings are often used in order, so search in both directions from the last one
+  my ($start, $end) = (_start($parent), $#$parent);
+  my $last = min $LAST{$parent} // $start, $end;
+  for my $distance (0 .. $end - $start) {
+    my $right = $last + $distance;
+    return $LAST{$parent} = $right if $right <= $end && $parent->[$right] == $child;
+    my $left = $last - $distance - 1;
+    return $LAST{$parent} = $left if $left >= $start && $parent->[$left] == $child;
+  }
+
+  return $end + 1;
 }
 
 sub _parent { $_[0]->[$_[0][0] eq 'tag' ? 3 : 2] }
@@ -289,8 +303,13 @@ sub _parent { $_[0]->[$_[0][0] eq 'tag' ? 3 : 2] }
 sub _parse {
   my ($self, $input) = @_;
   return Mojo::DOM::HTML->new(xml => $self->xml)->parse($input)->tree unless blessed $input && $input->isa('Mojo::DOM');
-  my $tree = dclone $input->tree;
-  return $tree->[0] eq 'root' ? $tree : _fragment($tree);
+
+  my $tree = $input->tree;
+  return dclone $tree if $tree->[0] eq 'root';
+
+  # Remove the parent temporarily, or the whole document would be cloned
+  local $tree->[$tree->[0] eq 'tag' ? 3 : 2] = undef;
+  return _fragment(dclone $tree);
 }
 
 sub _replace {
@@ -299,23 +318,29 @@ sub _replace {
   return $self->parent;
 }
 
-sub _select { $_[1] ? $_[0]->grep(matches => $_[1]) : $_[0] }
+sub _sibling {
+  my ($tree, $tags, $step) = @_;
+
+  return undef if $tree->[0] eq 'root' || !(my $parent = _parent($tree));
+
+  my $start = _start($parent);
+  my $i     = _offset($parent, $tree) + $step;
+  while ($i >= $start && $i <= $#$parent) {
+    return $parent->[$i] if !$tags || $parent->[$i][0] eq 'tag';
+    $i += $step;
+  }
+
+  return undef;
+}
 
 sub _siblings {
-  my ($tree, $tags, $tail, $i) = @_;
+  my ($tree, $tags, $tail) = @_;
 
-  return defined $i ? undef : [] if $tree->[0] eq 'root';
+  return [] if $tree->[0] eq 'root' || !(my $parent = _parent($tree));
 
-  my $nodes = _nodes(_parent($tree));
-  my $match = -1;
-  defined($match++) and $_ eq $tree and last for @$nodes;
-
-  if ($tail) { splice @$nodes, 0, $match + 1 }
-  else       { splice @$nodes, $match, ($#$nodes + 1) - $match }
-
-  @$nodes = grep { $_->[0] eq 'tag' } @$nodes if $tags;
-
-  return defined $i ? $i == -1 && !@$nodes ? undef : $nodes->[$i] : $nodes;
+  my $i     = _offset($parent, $tree);
+  my @nodes = @$parent[$tail ? ($i + 1 .. $#$parent) : (_start($parent) .. $i - 1)];
+  return $tags ? [grep { $_->[0] eq 'tag' } @nodes] : \@nodes;
 }
 
 sub _start { $_[0][0] eq 'root' ? 1 : 4 }

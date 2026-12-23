@@ -98,10 +98,10 @@ subtest 'Events with comment' => sub {
   is $event2->{text}, 'second event', 'right event text';
   is $event2->{id},   undef,          'no event id';
   my $event3 = parse_event \$buffer;
-  is $event3->{type},       'message',     'right event type';
-  is $event3->{text},       'third event', 'right event text';
-  is $event3->{id},         undef,         'no event id';
-  is parse_event(\$buffer), undef,         'no more events';
+  is $event3->{type},       'message',      'right event type';
+  is $event3->{text},       ' third event', 'right event text';
+  is $event3->{id},         undef,          'no event id';
+  is parse_event(\$buffer), undef,          'no more events';
 };
 
 subtest 'Lots of data' => sub {
@@ -133,6 +133,35 @@ subtest 'Comments' => sub {
   is $buffer,               '',                                                     'buffer is empty';
 };
 
+subtest 'Event starting with a comment' => sub {
+  my $event = parse_event \(my $dummy = ": test\x0aevent: foo\x0adata: bar\x0a\x0a");
+  is $event->{type}, 'foo', 'right event type';
+  is $event->{text}, 'bar', 'right event text';
+};
+
+subtest 'Whitespace after colon' => sub {
+  my $event = parse_event \(my $dummy = "event:  foo\x0adata:   bar\x0adata:baz\x0adata: \x09yada \x0aid:  1\x0a\x0a");
+  is $event->{type}, ' foo',                  'right event type';
+  is $event->{text}, "  bar\nbaz\n\x09yada ", 'right event text';
+  is $event->{id},   ' 1',                    'right event id';
+  $event = parse_event \($dummy = "event: \x0adata: foo\x0a\x0a");
+  is $event->{type}, 'message', 'default event type';
+  is $event->{text}, 'foo',     'right event text';
+};
+
+subtest 'Events without data' => sub {
+  my $buffer
+    = "event: foo\x0aid: 1\x0a\x0a\x0a\x0a\x0a\x0d\x0a\x0did: 2\x0d\x0a\x0d\x0adata: bar\x0a\x0adata\x0a\x0a\x0a";
+  my $event = parse_event \$buffer;
+  is $event->{type}, 'message', 'default event type';
+  is $event->{text}, 'bar',     'right event text';
+  is $event->{id},   undef,     'no event id';
+  $event = parse_event \$buffer;
+  is $event->{type},        'message', 'default event type';
+  is $event->{text},        '',        'empty event text';
+  is parse_event(\$buffer), undef,     'no event';
+};
+
 subtest 'Unallowed characters' => sub {
   my $buffer = build_event {type => 'foo', text => "bar\x0abaz"};
   is $buffer, "event: foo\x0d\x0adata: bar\x0d\x0adata: baz\x0d\x0a\x0d\x0a", 'right event';
@@ -157,6 +186,11 @@ subtest 'Unallowed characters' => sub {
   is $event->{text}, "bar\nbaz", 'right event text';
   is $event->{id},   undef,      'no event id';
   is $buffer,        '',         'buffer is empty';
+
+  eval { build_event {type => "foo\x0adata: bar", text => 'baz'} };
+  like $@, qr/^Invalid characters in server-sent event/, 'right error';
+  eval { build_event {id => "1\x0d", text => 'baz'} };
+  like $@, qr/^Invalid characters in server-sent event/, 'right error';
 };
 
 done_testing();

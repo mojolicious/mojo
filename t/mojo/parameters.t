@@ -15,6 +15,7 @@ subtest 'Basic functionality' => sub {
   push @$params, c => 'f;oo';
   is $params->to_string,              'foo=b%3Bar&baz=23&a=4&a=5&b=6&b=7&c=f%3Boo', 'right format';
   is $params->remove('a')->to_string, 'foo=b%3Bar&baz=23&b=6&b=7&c=f%3Boo',         'right format';
+  is $params->remove('x')->to_string, 'foo=b%3Bar&baz=23&b=6&b=7&c=f%3Boo',         'right format';
 };
 
 subtest 'Clone' => sub {

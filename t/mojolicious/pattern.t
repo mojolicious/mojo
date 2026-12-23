@@ -256,6 +256,47 @@ is_deeply $result, {'bar' => 23}, 'right structure';
 is $pattern->render($result, 1), '/foo/23/baz', 'right result';
 ok !$pattern->match('/foo/bar/baz', 1), 'no result';
 
+subtest 'Successive placeholders' => sub {
+  subtest 'Format' => sub {
+    my $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>-<c>', format => ['html']);
+    is_deeply $pattern->match('/1-2-3-4.html', 1), {a => '1-2', b => 3, c => 4,   format => 'html'}, 'right structure';
+    is_deeply $pattern->match('/-----.html',   1), {a => '-', b => '-', c => '-', format => 'html'}, 'right structure';
+    ok !$pattern->match('/1-2.html',     1), 'no result';
+    ok !$pattern->match('/1-2-3/4.html', 1), 'no result';
+  };
+
+  subtest 'More text' => sub {
+    my $pattern = Mojolicious::Routes::Pattern->new('/foo-<a>-<b>-bar/<c><d>.baz');
+    is_deeply $pattern->match('/foo-1-bar-2-bar/345.baz'), {a => '1-bar', b => 2, c => 34, d => 5}, 'right structure';
+    ok !$pattern->match('/foo-1-2/34.baz'), 'no result';
+    $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>-<c>-edit');
+    is_deeply $pattern->match('/1-2-3-4-edit'),    {a => '1-2',    b => 3,   c => 4},   'right structure';
+    is_deeply $pattern->match('/1-edit-2-3-edit'), {a => '1-edit', b => 2,   c => 3},   'right structure';
+    is_deeply $pattern->match('/-------edit'),     {a => '--',     b => '-', c => '-'}, 'right structure';
+    ok !$pattern->match('/1-2-edit'),            'no result';
+    ok !$pattern->match('/1-edit-2-3'),          'no result';
+    ok !$pattern->match('/1-2-3-edit-4'),        'no result';
+    ok !$pattern->match('/1-edit' . '-' x 2000), 'no result';
+  };
+
+  subtest 'Other placeholder types' => sub {
+    my $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b><#c>');
+    is_deeply $pattern->match('/1-2-34'), {a => '1-2', b => 3, c => 4}, 'right structure';
+    $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b><c>', c => qr/\d+/);
+    is_deeply $pattern->match('/1-2-34'), {a => '1-2', b => 3, c => 4}, 'right structure';
+  };
+
+  subtest 'Optional placeholder' => sub {
+    my $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>')->defaults({b => 'test'});
+    is_deeply $pattern->match('/1-2-3', 1), {a => '1-2', b => 3},      'right structure';
+    is_deeply $pattern->match('/1-2-',  1), {a => '1-2', b => 'test'}, 'right structure';
+    $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>-edit')->defaults({b => 'test'});
+    is_deeply $pattern->match('/1-2-edit'), {a => 1, b => 2},      'right structure';
+    is_deeply $pattern->match('/1--edit'),  {a => 1, b => 'test'}, 'right structure';
+    ok !$pattern->match('/1-edit'), 'no result';
+  };
+};
+
 subtest 'Alternate placeholder characters' => sub {
   my $pattern = Mojolicious::Routes::Pattern->new->placeholder_start('|')->parse('/|test');
   my $result  = $pattern->match('/foo');

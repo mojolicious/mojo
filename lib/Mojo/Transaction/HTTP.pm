@@ -1,21 +1,28 @@
 package Mojo::Transaction::HTTP;
 use Mojo::Base 'Mojo::Transaction';
 
+# Maximum number of unexpected 1xx responses
+my $MAX_INFOS = 1000;
+
 has 'previous';
 
 sub client_read {
   my ($self, $chunk) = @_;
 
+  # Unexpected 1xx responses (parsed separately to preserve the limits and subscribers of the real response)
+  while (my $info = $self->_info(\$chunk)) {
+    return undef unless $info->parse($chunk)->is_finished;
+    delete $self->{info};
+    $info->error({message => 'Maximum number of 1xx responses exceeded'}) if ++$self->{infos} > $MAX_INFOS;
+    if (my $err = $info->error) { $self->res->error($err) and return $self->completed }
+    $self->emit(unexpected => $info);
+    return undef unless length($chunk = $info->content->leftovers);
+  }
+
   # Skip body for HEAD request
   my $res = $self->res;
   $res->content->skip_body(1) if uc $self->req->method eq 'HEAD';
-  return undef unless $res->parse($chunk)->is_finished;
-
-  # Unexpected 1xx response
-  return $self->completed if !$res->is_info || $res->headers->upgrade;
-  $self->res($res->new)->emit(unexpected => $res);
-  return undef unless length(my $leftovers = $res->content->leftovers);
-  $self->client_read($leftovers);
+  return $res->parse($chunk)->is_finished ? $self->completed : undef;
 }
 
 sub client_write { shift->_write(0) }
@@ -31,6 +38,13 @@ sub keep_alive {
   my $req_conn = lc($req->headers->connection // '');
   my $res_conn = lc($res->headers->connection // '');
   return undef if $req_conn eq 'close' || $res_conn eq 'close';
+
+  # Proxies might disagree about where ambiguous messages end (chunked messages are not allowed for 1.0)
+  for my $msg ($req, $res) {
+    my $content = $msg->content;
+    return undef if $content->{ambiguous} || $content->headers->{invalid};
+    return undef if $msg->version eq '1.0' && ($content->is_chunked || $content->{chunk_state});
+  }
 
   # Keep-alive is optional for 1.0
   return $res_conn eq 'keep-alive' if $res->version eq '1.0';
@@ -65,16 +79,19 @@ sub server_write { shift->_write(1) }
 sub _body {
   my ($self, $msg, $finish) = @_;
 
-  # Prepare body chunk
+  # Prepare body chunk (never more than announced, since files might still be growing)
   my $buffer = $msg->get_body_chunk($self->{offset});
-  $self->{offset} += defined $buffer ? length $buffer : 0;
+  my ($len) = $msg->content->is_chunked ? () : ($msg->headers->content_length // '') =~ /^(\d+)$/;
+  $buffer = substr $buffer, 0, $len - $self->{offset} if defined $buffer && defined $len;
+  $self->{offset} += length($buffer // '');
 
   # Delayed
   $self->{writing} = 0 unless defined $buffer;
 
   # Finished (static content does not need an extra round trip for the empty chunk)
   if (defined $buffer && (!length $buffer || (!$msg->content->is_dynamic && $self->{offset} >= $msg->body_size))) {
-    $msg->finish;
+    if (defined $len && $self->{offset} < $len) { $msg->error({message => 'Premature end of body'}) }
+    else                                        { $msg->finish }
     $finish ? $self->completed : ($self->{writing} = 0);
   }
 
@@ -99,6 +116,24 @@ sub _headers {
   }
 
   return $buffer;
+}
+
+sub _info {
+  my ($self, $chunk) = @_;
+  return $self->{info} if $self->{info};
+
+  # Start-line might not be complete yet
+  my $res = $self->res;
+  return undef if $res->code;
+  my $start = length($res->{buffer} // '') ? $res->{buffer} . $$chunk : $$chunk;
+  return undef unless $start =~ /^\s*HTTP\/\d\.\d\s+1(\d\d)/;
+
+  # Upgrade
+  return undef if $1 eq '01' && $self->req->headers->upgrade;
+
+  delete @$res{qw(buffer raw_size)};
+  $$chunk = $start;
+  return $self->{info} = $res->new;
 }
 
 sub _start_line {

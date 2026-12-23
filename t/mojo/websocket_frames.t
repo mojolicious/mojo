@@ -281,6 +281,54 @@ subtest 'Compressed binary message' => sub {
   is $frame2->[5],  $uncompressed->build_message({binary => 'just works'})->[5], 'same payload';
 };
 
+subtest 'Message size limit' => sub {
+  subtest 'Frame too large' => sub {
+    my $tx = Mojo::Transaction::WebSocket->new(max_websocket_size => 5);
+    $tx->server_read(build_frame 0, 1, 0, 0, 0, WS_TEXT, 'too large');
+    $tx->server_read('x' x 1000);
+    is $tx->server_write, build_frame(0, 1, 0, 0, 0, WS_CLOSE, pack('n', 1009)), 'one close frame';
+  };
+
+  subtest 'Fragmented message too large' => sub {
+    my $tx = Mojo::Transaction::WebSocket->new(max_websocket_size => 5);
+    $tx->server_read(build_frame(0, 0, 0, 0, 0, WS_TEXT, 'test') x 3);
+    is $tx->server_write, build_frame(0, 1, 0, 0, 0, WS_CLOSE, pack('n', 1009)), 'one close frame';
+  };
+};
+
+subtest 'Frames after close frame' => sub {
+  my $tx = Mojo::Transaction::WebSocket->new;
+  my @messages;
+  $tx->on(message => sub { push @messages, pop });
+  my $close = build_frame 0, 1, 0, 0, 0, WS_CLOSE, pack('n', 1000);
+  $tx->server_read(
+    build_frame(0, 1, 0, 0, 0, WS_TEXT, 'one') . $close x 3 . build_frame(0, 1, 0, 0, 0, WS_TEXT, 'two'));
+  $tx->server_read(build_frame 0, 1, 0, 0, 0, WS_TEXT, 'three');
+  is_deeply \@messages, ['one'], 'right messages';
+  is $tx->server_write, $close, 'one close frame';
+};
+
+subtest 'Too many pings' => sub {
+  my $tx = Mojo::Transaction::WebSocket->new;
+  my ($drain, $expected) = (0, '');
+  $tx->on(drain => sub { $drain++ });
+  $tx->server_read(build_frame 0, 1, 0, 0, 0, WS_PING, $_) for 1 .. 150;
+  $expected .= build_frame 0, 1, 0, 0, 0, WS_PONG, $_ for 1 .. 100;
+  is $tx->server_write, $expected,                                'limited number of pongs';
+  is $drain,            0,                                        'not drained yet';
+  is $tx->server_write, build_frame(0, 1, 0, 0, 0, WS_PONG, 150), 'pong for most recent ping';
+  is $drain,            1,                                        'drained once';
+  is $tx->server_write, '',                                       'nothing to write';
+  $tx->server_read(build_frame 0, 1, 0, 0, 0, WS_PING, 151);
+  is $tx->server_write, build_frame(0, 1, 0, 0, 0, WS_PONG, 151), 'pong for new ping';
+
+  $tx->server_read(build_frame 0, 1, 0, 0, 0, WS_PING, $_) for 1 .. 150;
+  $tx->finish;
+  like $tx->server_write, qr/\x88\x00$/, 'close frame after pongs';
+  is $tx->server_write, '', 'no pong after close frame';
+  ok $tx->is_finished, 'transaction is finished';
+};
+
 subtest 'Compressed fragmented message' => sub {
   my $fragmented_compressed = Mojo::Transaction::WebSocket->new({compressed => 1});
   my $text                  = undef;
@@ -293,6 +341,23 @@ subtest 'Compressed fragmented message' => sub {
   ok !$text, 'message event has not been emitted yet';
   $fragmented_compressed->parse_message([1, 0, 0, 0, WS_CONTINUATION, substr($compressed_payload, 6)]);
   is $text, 'just works', 'decoded correctly';
+};
+
+subtest 'Many compressed messages in one read' => sub {
+  my $ws = Mojo::Transaction::WebSocket->new({compressed => 1, max_websocket_size => 1000});
+  my @got;
+  $ws->on(message => sub { push @got, length pop });
+  my $frames = join '', map { build_frame 1, @{$ws->build_message({text => 'a' x $_})} } 401 .. 410;
+
+  $ws->server_read($frames . substr($frames, 0, 5));
+  is_deeply \@got, [401 .. 403], 'first messages';
+  $ws->server_read('') for 1 .. 3;
+  is_deeply \@got, [401 .. 410], 'all messages in the right order';
+  $ws->server_read(substr $frames, 5);
+  is_deeply [@got[10 .. 12]], [401 .. 403], 'incomplete frame has been preserved';
+
+  $ws->finish->server_read('');
+  is scalar @got, 13, 'no more messages after close frame';
 };
 
 subtest 'Compressed messages are independently decodable per message' => sub {

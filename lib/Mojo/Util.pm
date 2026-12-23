@@ -102,11 +102,12 @@ my %C1 = (
 my $EXPIRES_RE = qr/(\w+\W+\d+\W+\w+\W+\d+\W+\d+:\d+:\d+\W*\w+)/;
 
 # Header key/value pairs
+my $QUOTED_COOKIE_RE  = qr/\G=\s*("(?:\\\\|\\"|[^";])*")/;
 my $QUOTED_VALUE_RE   = qr/\G=\s*("(?:\\\\|\\"|[^"])*")/;
 my $UNQUOTED_VALUE_RE = qr/\G=\s*([^;, ]*)/;
 
-# HTML entities
-my $ENTITY_RE = qr/&(?:\#((?:[0-9]{1,7}|x[0-9a-fA-F]{1,6}));|(\w+[;=]?))/;
+# HTML entities (no longer than the longest name)
+my $ENTITY_RE = qr/&(?:\#((?:[0-9]{1,7}|x[0-9a-fA-F]{1,6}));|(\w{1,31}[;=]?))/;
 
 # Encoding, encryption and pattern caches
 my (%ENCODING, %ENCRYPTION, %PATTERN);
@@ -243,19 +244,7 @@ sub gzip {
 
 sub header_params {
   my $value = shift;
-
-  my $params = {};
-  while ($value =~ /\G[;\s]*([^=;, ]+)\s*/gc) {
-    my $name = $1;
-
-    # Quoted value
-    if ($value =~ /$QUOTED_VALUE_RE/gco) { $params->{$name} //= unquote($1) }
-
-    # Unquoted value
-    elsif ($value =~ /$UNQUOTED_VALUE_RE/gco) { $params->{$name} //= $1 }
-  }
-
-  return ($params, substr($value, pos($value) // 0));
+  return (_header_params(\$value), substr($value, pos($value) // 0));
 }
 
 sub html_attr_unescape { _html(shift, 1) }
@@ -280,6 +269,9 @@ sub network_contains {
   # Parse inputs
   my ($net, $mask) = split m!/!, $cidr, 2;
   my $v6 = $net =~ /:/;
+
+  # IPv4-mapped IPv6 address
+  $addr =~ s/^::ffff:(?=[0-9.]+\z)//i unless $v6;
   return undef if $v6 xor $addr =~ /:/;
 
   # Convert addresses to binary
@@ -570,8 +562,8 @@ sub _header {
     # Special "expires" value
     if ($expires && $str =~ /\G=\s*$EXPIRES_RE/gco) { $part[-1] = $1 }
 
-    # Quoted value
-    elsif ($str =~ /$QUOTED_VALUE_RE/gco) { $part[-1] = unquote $1 }
+    # Quoted value (quotes do not protect semicolons in cookies)
+    elsif ($cookie ? $str =~ /$QUOTED_COOKIE_RE/gco : $str =~ /$QUOTED_VALUE_RE/gco) { $part[-1] = unquote $1 }
 
     # Unquoted value
     elsif ($str =~ /$UNQUOTED_VALUE_RE/gco) { $part[-1] = $1 }
@@ -584,6 +576,23 @@ sub _header {
 
   # Take care of final part
   return [@part ? (@tree, \@part) : @tree];
+}
+
+sub _header_params {
+  my $ref = shift;
+
+  my $params = {};
+  while ($$ref =~ /\G[;\s]*([^=;, ]+)\s*/gc) {
+    my $name = $1;
+
+    # Quoted value
+    if ($$ref =~ /$QUOTED_VALUE_RE/gco) { $params->{$name} //= unquote($1) }
+
+    # Unquoted value
+    elsif ($$ref =~ /$UNQUOTED_VALUE_RE/gco) { $params->{$name} //= $1 }
+  }
+
+  return $params;
 }
 
 sub _html {
@@ -927,6 +936,7 @@ addresses must be equivalent.
   network_contains('10.0.0.0/8', '10.10.10.10');
   network_contains('10.10.10.10', '10.10.10.10');
   network_contains('fc00::/7', 'fc::c0:ff:ee');
+  network_contains('10.0.0.0/8', '::ffff:10.10.10.10');
 
   # False
   network_contains('10.0.0.0/29', '10.10.10.10');

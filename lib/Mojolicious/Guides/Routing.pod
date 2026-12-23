@@ -552,6 +552,20 @@ non-blocking operations to finish before reaching the next dispatch cycle.
   });
   $maybe->get('/')->to('maybe#winner');
 
+An C<async> callback always returns a promise, which is a true value and does not break the dispatch chain. So if the
+decision depends on a promise, use a normal callback and call L<Mojolicious::Controller/"continue"> yourself.
+
+  my $auth = $r->under('/private' => sub ($c) {
+
+    # Continue if the authentication service responds with success
+    $c->ua->get_p('https://auth.example.com')->then(sub ($tx) {
+      return $c->continue if $tx->res->is_success;
+      $c->render(text => 'Not authenticated.', status => 401);
+    })->catch(sub ($err) { $c->reply->exception($err) });
+
+    return undef;
+  });
+
 Every destination is just a snapshot of the stash at the time the route matched, and only the C<format> value is shared
 by all of them. For a little more power you can introspect the preceding and succeeding destinations with
 L<Mojolicious::Controller/"match">.

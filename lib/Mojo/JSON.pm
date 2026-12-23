@@ -154,9 +154,9 @@ sub _decode_object {
 sub _decode_string {
   my $pos = pos;
 
-  # Extract string with escaped characters
-  m!\G((?:(?:[^\x00-\x1f\\"]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})){0,32766})*)!gc;
-  my $str = $1;
+  # Extract string with escaped characters (in small pieces to limit memory usage)
+  1 while m!\G(?:[^\x00-\x1f\\"]++|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})){1,1000}!gc;
+  my $str = substr $_, $pos, pos() - $pos;
 
   # Invalid character
   unless (m/\G"/gc) {

@@ -105,6 +105,12 @@ subtest 'External app with a bit of everything again' => sub {
   $t->get_ok('/♥/123/test' => {Host => 'test.foo-bar.de'})->status_is(200)->content_is('works%21');
 };
 
+subtest 'External app uses the mode of the host app' => sub {
+  my $app   = Mojolicious->new(mode => 'production');
+  my $route = $app->plugin(Mount => {'/x' => $external});
+  is $route->pattern->defaults->{app}->mode, 'production', 'right mode';
+};
+
 done_testing();
 
 __DATA__

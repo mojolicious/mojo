@@ -3369,4 +3369,181 @@ subtest 'Depth limit' => sub {
   is(Mojo::DOM->new($html)->find('b')->size, 5000, 'right number of elements');
 };
 
+subtest 'Markup that ends at the first ">" in HTML' => sub {
+  subtest 'HTML' => sub {
+    my $dom = Mojo::DOM->new('<!DOCTYPE><p>a<?php echo 1>b<![CDATA[ c >d<!DOCTYPE a [ b>e</p>');
+    is_deeply $dom->descendant_nodes->map('type')->to_array,
+      ['doctype', 'tag', 'text', 'pi', 'text', 'cdata', 'text', 'doctype', 'text'], 'right types';
+    is "$dom", '<!DOCTYPE><p>a<?php echo 1?>b<![CDATA[ c ]]>d<!DOCTYPE a [ b>e</p>', 'right result';
+  };
+
+  subtest 'Foreign content' => sub {
+    my $dom = Mojo::DOM->new('<svg><![CDATA[a>b]]></svg><![CDATA[a>b]]>');
+    is $dom->at('svg')->text, 'a>b',                                            'right text';
+    is "$dom",                '<svg><![CDATA[a>b]]></svg><![CDATA[a]]>b]]&gt;', 'right result';
+  };
+};
+
+subtest 'DOCTYPE with internal subset in XML' => sub {
+  my $dom = Mojo::DOM->new('<?xml version="1.0"?><!DOCTYPE a [ <!ENTITY b "[c]"> ]><a>d</a>');
+  is $dom->at('a')->text,             'd',                        'right text';
+  is $dom->child_nodes->[1]->content, ' a [ <!ENTITY b "[c]"> ]', 'right content';
+
+  $dom = Mojo::DOM->new('<?xml version="1.0"?><!DOCTYPE a []><a>d<b>]></b></a>');
+  is $dom->at('a > b')->text,         ']>',    'right text';
+  is $dom->child_nodes->[1]->content, ' a []', 'right content';
+};
+
+subtest 'Tags in the attributes of incomplete tags' => sub {
+  my $dom = Mojo::DOM->new('<a b=<a b=<a b=x 1<p c=<i d="e">f</p>');
+  is "$dom", '&lt;a b=&lt;a b=&lt;a b=x 1<p c="&lt;i" d="e">f</p>', 'right result';
+
+  $dom = Mojo::DOM->new('<a b="<p>c</p>" 1 <a b="<i>d</i>" 1');
+  is "$dom", '&lt;a b=&quot;<p>c</p>&quot; 1 &lt;a b=&quot;<i>d</i>&quot; 1', 'right result';
+};
+
+subtest 'Optional end tags do not cross SVG elements' => sub {
+  my $dom = Mojo::DOM->new('<table><tr><td>a<svg><tr><b>c<tr>d<svg><b><tr>e');
+  is "$dom", '<table><tr><td>a<svg><tr><b>c</b></tr><tr>d<svg><b><tr>e</tr></b></svg></tr></svg></td></tr></table>',
+    'right result';
+};
+
+subtest 'Combinators in pseudo-classes' => sub {
+  my $dom = Mojo::DOM->new(<<EOF);
+<main>
+  <div id="a"><p id="b"><i id="c">C</i></p><p id="d">D</p><b id="e">E</b><p id="f">F</p></div>
+  <div id="g"><div id="h"><p id="i"><b id="j">J</b><i id="k">K</i></p></div><i id="l">L</i></div>
+</main>
+EOF
+  my $ids = sub { shift->map(attr => 'id')->join(' ')->to_string };
+
+  subtest ':not() and :is()' => sub {
+    is $ids->($dom->find('p:not(div div p)')), 'b d f',   'right elements';
+    is $ids->($dom->find('p:is(div > p)')),    'b d f i', 'right elements';
+    is $ids->($dom->find('p:not(p ~ p)')),     'b i',     'right elements';
+    is $ids->($dom->find('p:is(b ~ p)')),      'f',       'right elements';
+    is $ids->($dom->find('p:is(b + p)')),      'f',       'right elements';
+    is $ids->($dom->find('p:not(p + b ~ p)')), 'b d i',   'right elements';
+    is $ids->($dom->find('i:is(div p > i)')),  'c k',     'right elements';
+  };
+
+  subtest ':not() and :is() can match ancestors outside of the element' => sub {
+    is $ids->($dom->at('#a')->find('p:not(main p)')),    '',      'no elements';
+    is $ids->($dom->at('#a')->find('p:is(main > * p)')), 'b d f', 'right elements';
+  };
+
+  subtest ':has()' => sub {
+    is $ids->($dom->find('div:has(i)')),           'a g h', 'right elements';
+    is $ids->($dom->find('div:has(> i)')),         'g',     'right elements';
+    is $ids->($dom->find('div:has(p b, > b)')),    'a g h', 'right elements';
+    is $ids->($dom->find('div:has(p > b + i)')),   'g h',   'right elements';
+    is $ids->($dom->find('p:has(~ b)')),           'b d',   'right elements';
+    is $ids->($dom->find('p:has(+ b)')),           'd',     'right elements';
+    is $ids->($dom->find('p:has(~ p ~ b)')),       'b',     'right elements';
+    is $ids->($dom->find('div:has(p:not(#a p))')), 'g h',   'right elements';
+    is $ids->($dom->find('div:has(u)')),           '',      'no elements';
+  };
+
+  subtest ':has() does not match the element itself' => sub {
+    is $ids->($dom->find('p:has(* i)')),     '',  'no elements';
+    is $ids->($dom->find('div:has(div p)')), 'g', 'right elements';
+  };
+
+  subtest 'Deeply nested elements' => sub {
+    my @warnings;
+    local $SIG{__WARN__} = sub { push @warnings, @_ };
+    my $dom = Mojo::DOM->new('<b>' x 300);
+    is $dom->find('b:has(b b)')->size, 298, 'right number of elements';
+    is $dom->find('b:has(b u)')->size, 0,   'no elements';
+    is $dom->find('b:not(b b)')->size, 1,   'right number of elements';
+    is $dom->find('b b b')->size,      298, 'right number of elements';
+    is_deeply \@warnings, [], 'no warnings';
+  };
+
+  subtest 'Relatives' => sub {
+    is $ids->($dom->at('#a')->children('b ~ p')),    'f',   'right elements';
+    is $ids->($dom->at('#f')->preceding('p + p')),   'd',   'right elements';
+    is $ids->($dom->at('#b')->following('p ~ p')),   'd f', 'right elements';
+    is $ids->($dom->at('#j')->ancestors('div div')), 'h',   'right elements';
+  };
+};
+
+subtest 'Relative selectors only match descendants and siblings' => sub {
+  my $dom = Mojo::DOM->new(
+    '<div id="a"><p id="b"><i id="c"></i></p><p id="d"></p></div><div id="e"><p id="f"><i id="g"></i></p></div>');
+  my $find = sub { [map { $_->{id} } $dom->at(shift)->find(shift)->each] };
+
+  subtest 'Nested ":has"' => sub {
+    is_deeply $find->('#a',    'p:has(> i)'),            ['b'], 'right result';
+    is_deeply $find->('#a',    '> p:has(> i)'),          ['b'], 'right result';
+    is_deeply $find->('#a',    'p:not(:has(> i))'),      ['d'], 'right result';
+    is_deeply $find->('#e',    'p:has(:scope > i)'),     ['f'], 'right result';
+    is_deeply $find->(':root', '+ div:has(p:has(> i))'), ['e'], 'right result';
+    is $dom->find('div:has(p:has(> i))')->size, 2, 'right number of elements';
+    is $dom->find('div:has(p:has(+ p))')->size, 1, 'right number of elements';
+  };
+
+  subtest 'Siblings' => sub {
+    is_deeply $find->('#a', '~ div i'),                            ['g'],      'right result';
+    is_deeply $find->('#b', '+ p, > i'),                           ['c', 'd'], 'right result';
+    is_deeply $find->('#d', '+ p'),                                [],         'no result';
+    is_deeply $find->('#a', '> p:not(+ p)'),                       ['b', 'd'], 'right result';
+    is_deeply [map { $_->{id} } $dom->find('> div, + div')->each], ['a', 'e'], 'right result';
+  };
+
+  subtest 'Results for parents' => sub {
+    is_deeply [map { $_->{id} } $dom->find('p:not(div:has(> #d) p)')->each],       ['f'], 'right result';
+    is_deeply [map { $_->{id} } $dom->find('p:is(div:has(> #d) > p)')->each],      ['b', 'd'], 'right result';
+    is_deeply [map { $_->{id} } $dom->at('#a')->children('#a > p, #e > p')->each], ['b', 'd'], 'right result';
+  };
+};
+
+subtest 'Adjacent text' => sub {
+  my $dom = Mojo::DOM->new('1 < 2 &lt; 3<<b>4<</b>5<!-- < -->6<');
+  is_deeply $dom->child_nodes->map('type')->to_array, [qw(text tag text comment text)], 'right types';
+  is $dom->child_nodes->first->content, '1 < 2 < 3<',                                      'right content';
+  is $dom->at('b')->child_nodes->size,  1,                                                 'one node';
+  is $dom->all_text,                    '1 < 2 < 3<4<56<',                                 'right text';
+  is "$dom",                            '1 &lt; 2 &lt; 3&lt;<b>4&lt;</b>5<!-- < -->6&lt;', 'right result';
+};
+
+subtest 'Insert nodes from other documents' => sub {
+  my $source = Mojo::DOM->new('<div><p>One</p>Two<p>Three</p></div>');
+  my $dom    = Mojo::DOM->new('<b></b>');
+  $dom->at('b')->append_content($_) for $source->at('div')->child_nodes->each;
+  is "$dom",                                  '<b><p>One</p>Two<p>Three</p></b>',     'right result';
+  is "$source",                               '<div><p>One</p>Two<p>Three</p></div>', 'source is unchanged';
+  is $source->at('p')->parent->tag,           'div',                                  'right parent';
+  is $source->at('p')->next_node->next->text, 'Three',                                'right text';
+  is $dom->at('p')->parent->tag,              'b',                                    'right parent';
+
+};
+
+subtest 'Siblings used in different order' => sub {
+  my $html = join '', map {"<b>$_</b>-"} 1 .. 5;
+
+  subtest 'Forward' => sub {
+    my $dom = Mojo::DOM->new($html);
+    is $dom->find('b')->map(sub { $_->next // 'x' })->join, '<b>2</b><b>3</b><b>4</b><b>5</b>x', 'right elements';
+    $dom->find('b')->map('strip');
+    is "$dom", '1-2-3-4-5-', 'right result';
+  };
+
+  subtest 'Backward' => sub {
+    my $dom = Mojo::DOM->new($html);
+    is $dom->find('b')->reverse->map(sub { $_->previous // 'x' })->join, '<b>4</b><b>3</b><b>2</b><b>1</b>x',
+      'right elements';
+    $dom->find('b')->reverse->map('remove');
+    is "$dom", '-----', 'right result';
+  };
+
+  subtest 'Mixed' => sub {
+    my ($first, $second) = map { Mojo::DOM->new($html) } 1 .. 2;
+    $_->[3]->append('d'), $_->[0]->prepend('a'), $_->[2]->replace('c'), $_->[4]->remove
+      for map { $_->find('b') } $first, $second;
+    is "$first",  'a<b>1</b>-<b>2</b>-c-<b>4</b>d--', 'right result';
+    is "$second", "$first",                           'same result';
+  };
+};
+
 done_testing();

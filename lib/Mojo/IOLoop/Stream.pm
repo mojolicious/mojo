@@ -119,10 +119,14 @@ sub _read {
 sub _write {
   my $self = shift;
 
-  # Handle errors only when reading (to avoid timing problems)
+  # Handle errors only when reading (to avoid timing problems), unless the stream has been paused
   my $handle = $self->{handle};
   if (length $self->{buffer}) {
-    return undef unless defined(my $written = $handle->syswrite($self->{buffer}));
+    my $written = $handle->syswrite($self->{buffer});
+    unless (defined $written) {
+      return undef if !$self->{paused} || $! == EAGAIN || $! == EINTR || $! == EWOULDBLOCK;
+      return $self->close;
+    }
     $self->{written} += $written;
     $self->emit(write => substr($self->{buffer}, 0, $written, ''))->_again;
   }

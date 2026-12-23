@@ -98,7 +98,7 @@ sub reset {
   }
   else { $self->reactor->reset }
 
-  delete @$self{qw(accepting acceptors events in out stop)};
+  delete @$self{qw(accepting acceptors events handshakes in out stop)};
 }
 
 sub server {
@@ -119,6 +119,17 @@ sub server {
 
       # Stop accepting if connection limit has been reached
       $self->_not_accepting if $self->_limit;
+    }
+  );
+
+  # TLS handshakes in progress count towards the connection limit too
+  $server->on(
+    handshake => sub {
+      my $tls = pop;
+      $self->{handshakes}++;
+      $self->_not_accepting if $self->_limit;
+      $tls->on(upgrade => sub { $self->{handshakes}-- });
+      $tls->on(error   => sub { $self->{handshakes}--; $self->_maybe_accepting });
     }
   );
   $server->listen(@_);
@@ -166,7 +177,7 @@ sub _in { scalar keys %{shift->{in} // {}} }
 
 sub _instance { ref $_[0] ? $_[0] : $_[0]->singleton }
 
-sub _limit { $_[0]{stop} ? 1 : $_[0]->_in >= $_[0]->max_connections }
+sub _limit { $_[0]{stop} ? 1 : $_[0]->_in + ($_[0]{handshakes} // 0) >= $_[0]->max_connections }
 
 sub _maybe_accepting {
   my $self = shift;

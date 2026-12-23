@@ -34,15 +34,21 @@ sub host_port {
 sub ihost {
   my $self = shift;
 
-  # Decode
-  return $self->host(join '.', map { /^xn--(.+)$/ ? punycode_decode $1 : $_ } split(/\./, shift, -1)) if @_;
+  # Decode (labels are limited to 63 characters, and invalid ones are left alone)
+  if (@_) {
+    my @labels = split /\./, shift, -1;
+    for my $label (@labels) {
+      $label = eval { punycode_decode $1 } // $label if $label =~ /^xn--([A-Za-z0-9\-]{1,59})\z/;
+    }
+    return $self->host(join '.', @labels);
+  }
 
   # Check if host needs to be encoded
   return undef unless defined(my $host = $self->host);
   return $host unless $host =~ /[^\x00-\x7f]/;
 
   # Encode
-  return join '.', map { /[^\x00-\x7f]/ ? ('xn--' . punycode_encode $_) : $_ } split(/\./, $host, -1);
+  return join '.', map { /[^\x00-\x7f]/ && length $_ < 64 ? ('xn--' . punycode_encode $_) : $_ } split(/\./, $host, -1);
 }
 
 sub is_abs { !!shift->scheme }
@@ -66,7 +72,7 @@ sub parse {
   return $self;
 }
 
-sub password { (shift->userinfo // '') =~ /:(.*)$/ ? $1 : undef }
+sub password { (shift->userinfo // '') =~ /^[^:]*:(.*)$/s ? $1 : undef }
 
 sub path {
   my $self = shift;
@@ -173,8 +179,9 @@ sub _string {
   }
   $url .= "//$auth" if defined $auth;
 
-  # Path and query
+  # Path and query (two leading slashes without an authority would be mistaken for one)
   my $path = $self->path_query;
+  $url .= '/.' if !defined $auth && index($path, '//') == 0;
   $url .= !$auth || !length $path || $path =~ m!^[/?]! ? $path : "/$path";
 
   # Fragment

@@ -251,6 +251,23 @@ $buffer = '';
   $cpanify->run('-u', 'sri', '-p', 's3cret', __FILE__);
 }
 like $buffer, qr/Upload successful!/, 'right output';
+subtest 'Password from environment variable' => sub {
+  local $ENV{MOJO_PAUSE_PASSWORD} = 's3cret2';
+  my $userinfo;
+  $cpanify->app->ua->once(
+    start => sub {
+      my ($ua, $tx) = @_;
+      $userinfo = $tx->req->url->userinfo;
+      $tx->req->via_proxy(0)->url($ua->server->url->path('/'));
+    }
+  );
+  $cpanify->app->plugins->once(before_dispatch => sub { shift->render(data => '', status => 200) });
+  my $buffer = '';
+  open my $handle, '>', \$buffer;
+  local *STDOUT = $handle;
+  $cpanify->run('-u', 'sri', __FILE__);
+  is $userinfo, 'sri:s3cret2', 'right userinfo';
+};
 $buffer = '';
 {
   open my $handle, '>', \$buffer;
@@ -400,6 +417,7 @@ subtest 'generate dockerfile' => sub {
   }
   like $buffer, qr/Dockerfile/, 'right output';
   ok -e $app->rel_file('Dockerfile'), 'Dockerfile exists';
+  like $app->rel_file('Dockerfile')->slurp, qr/^CMD .+ prefork -m production$/m, 'production mode';
   chdir $cwd;
 };
 
@@ -588,6 +606,29 @@ $buffer = '';
 }
 like $buffer, qr/Perl/,                                               'right output';
 like $buffer, qr/You might want to update your Mojolicious to 1000!/, 'right output';
+subtest 'Invalid latest version' => sub {
+  my $url;
+  $version->app->ua->once(
+    start => sub {
+      my ($ua, $tx) = @_;
+      $url = $tx->req->url->to_string;
+      $tx->req->via_proxy(0)->url($ua->server->url->path('/'));
+    }
+  );
+  $version->app->plugins->once(before_dispatch => sub { shift->render(json => {version => "1000\e[31m"}) });
+  my $buffer = '';
+  {
+    open my $handle, '>', \$buffer;
+    local *STDOUT = $handle;
+
+    # Sockets created by the previous command have changed the selected handle
+    select STDOUT;
+    $version->run;
+  }
+  like $url,      qr/^https:/,                  'right scheme';
+  like $buffer,   qr/Perl/,                     'right output';
+  unlike $buffer, qr/You might want to update/, 'no latest version';
+};
 
 # Hooks
 $app = Mojolicious->new;

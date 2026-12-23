@@ -28,7 +28,9 @@ __DATA__
 <script>
   const ws  = new WebSocket('<%= url_for('channel')->to_abs %>');
   ws.onmessage = function (e) {
-    document.getElementById('log').innerHTML += '<p>' + e.data + '</p>';
+    const p = document.createElement('p');
+    p.textContent = e.data;
+    document.getElementById('log').append(p);
   };
   function sendChat(input) { ws.send(input.value); input.value = '' }
 </script>

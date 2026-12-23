@@ -173,6 +173,30 @@ EOF
   is_deeply $headers->to_hash, $hash, 'right structure';
 };
 
+subtest 'Parse multi-line headers exceeding line limit' => sub {
+  my $headers = Mojo::Headers->new->max_lines(4);
+
+  subtest 'Within limit' => sub {
+    $headers->parse("Foo: a\x0d\x0a b\x0d\x0a c\x0d\x0a\x0d\x0a");
+    ok $headers->is_finished,        'parser is finished';
+    ok !$headers->is_limit_exceeded, 'limit is not exceeded';
+    is $headers->header('Foo'), 'a b c', 'right value';
+  };
+
+  subtest 'Limit is per message' => sub {
+    $headers->parse("Bar: a\x0d\x0a b\x0d\x0a c\x0d\x0a\x0d\x0a");
+    ok !$headers->is_limit_exceeded, 'limit is not exceeded';
+    is $headers->header('Bar'), 'a b c', 'right value';
+  };
+
+  subtest 'Exceeding limit' => sub {
+    $headers->parse("Baz: a\x0d\x0a b\x0d\x0a c\x0d\x0a d\x0d\x0a e\x0d\x0a\x0d\x0a");
+    ok $headers->is_finished,       'parser is finished';
+    ok $headers->is_limit_exceeded, 'limit is exceeded';
+    is $headers->header('Baz'), undef, 'no value';
+  };
+};
+
 subtest 'Set headers from hash' => sub {
   my $headers = Mojo::Headers->new;
   $headers->from_hash({Connection => 'close', 'Content-Type' => 'text/html'});
@@ -277,6 +301,14 @@ subtest 'Links' => sub {
   };
   is_deeply $headers->links, $links, 'right structure';
 
+  $headers->link('</a>; title="b, <c>"; rel=a,, </b>; rel="b" , </c>;rel=c </d>; rel=d');
+  $links = {
+    a => {link => '/a', rel => 'a', title => 'b, <c>'},
+    b => {link => '/b', rel => 'b'},
+    c => {link => '/c', rel => 'c'}
+  };
+  is_deeply $headers->links, $links, 'right structure';
+
   is_deeply $headers->link('</foo>')->links,              {}, 'right structure';
   is_deeply $headers->link('</foo>;')->links,             {}, 'right structure';
   is_deeply $headers->link('</foo>; test=failed')->links, {}, 'right structure';
@@ -302,6 +334,9 @@ subtest 'Invalid characters' => sub {
   like $@, qr/Invalid characters in Foo header/, 'right error';
   eval { $headers->header(Bar => "\x0a\x0dtest") };
   like $@, qr/Invalid characters in Bar header/, 'right error';
+  eval { $headers->location("/\x0d\x0aFoo: bar") };
+  like $@, qr/Invalid characters in Location header/, 'right error';
+  is $headers->location, undef, 'no value';
 };
 
 subtest 'Parse headers with bare carriage returns' => sub {
@@ -311,6 +346,14 @@ subtest 'Parse headers with bare carriage returns' => sub {
   is $headers->header('Foo'),     'a b',   'right value';
   is $headers->header('Bar Baz'), 'c',     'right value';
   is $headers->header('Yada'),    'd e f', 'right value';
+
+  subtest 'After whitespace' => sub {
+    my $headers = Mojo::Headers->new;
+    $headers->parse("Foo: \t \x0dbar\x0d\x0aBaz: \t \x0d\x0a\x0d\x0a");
+    ok $headers->is_finished, 'parser is finished';
+    is $headers->header('Foo'), 'bar', 'right value';
+    is $headers->header('Baz'), '',    'right value';
+  };
 };
 
 done_testing();

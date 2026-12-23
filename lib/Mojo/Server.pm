@@ -2,9 +2,10 @@ package Mojo::Server;
 use Mojo::Base 'Mojo::EventEmitter';
 
 use Carp         qw(croak);
+use List::Util   qw(any);
 use Mojo::File   qw(path);
 use Mojo::Loader qw(load_class);
-use Mojo::Util   qw(md5_sum);
+use Mojo::Util   qw(md5_sum network_contains);
 use POSIX        ();
 use Scalar::Util qw(blessed);
 
@@ -74,6 +75,16 @@ sub new {
 }
 
 sub run { croak 'Method "run" not implemented by subclass' }
+
+sub _remote_address {
+  my ($self, $tx, $address) = @_;
+
+  # Requests that do not come from a trusted proxy
+  my $trusted = $self->trusted_proxies;
+  $tx->req->reverse_proxy(0) if @$trusted && defined $address && !any { network_contains($_, $address) } @$trusted;
+
+  return $tx->remote_address($address);
+}
 
 1;
 

@@ -6,6 +6,8 @@ on:
     tags-ignore:
       - '*'
   pull_request:
+permissions:
+  contents: read
 jobs:
   perltidy:
     runs-on: ubuntu-latest

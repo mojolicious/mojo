@@ -3,6 +3,9 @@ use Mojo::Base -base;
 
 use Carp qw(croak);
 
+# Successive standard placeholders followed by a slash, a dot or the end of the pattern
+my $SUCCESSIVE_RE = qr!((?:\(\[\^/\.\]\+\)\??(?:\w|\\[^/.])*){2,})(?=/|\\[/.]|\)|$)!;
+
 has [qw(constraints defaults types)]   => sub { {} };
 has [qw(placeholder_start type_start)] => ':';
 has [qw(placeholders tree)]            => sub { [] };
@@ -124,6 +127,9 @@ sub _compile {
   # Not rooted with a slash
   $regex = $block . $regex if $block;
 
+  # Successive standard placeholders can only end in one place, so backtracking would be a waste of time
+  $regex =~ s/$SUCCESSIVE_RE/_compile_successive($1)/ge;
+
   # Format
   $regex .= _compile_format($constraints->{format}, exists $defaults->{format}) if $detect;
 
@@ -137,7 +143,7 @@ sub _compile_format {
   return '' unless $format;
 
   # Default regex
-  return '/?(?:\.([^/]+))?$' if $format eq '1';
+  return '/?(?:\.([^/]++))?$' if $format eq '1';
 
   # Compile custom regex
   my $regex = '\.' . _compile_req($format);
@@ -148,6 +154,20 @@ sub _compile_req {
   my $req = shift;
   return "($req)" if ref $req ne 'ARRAY';
   return '(' . join('|', map {quotemeta} reverse sort @$req) . ')';
+}
+
+sub _compile_successive {
+  my $successive = shift;
+
+  # Only try to find the end of a placeholder if everything after it can still match
+  my ($regex, $rest, $num) = ('', '', 0);
+  for my $part (reverse split /(?=\(\[)/, $successive) {
+    $regex = $part . ($num++ > 1 ? "(?=$rest)" : '') . $regex;
+    $part =~ s/^\(\[\^\/\.\]\+\)(\??)/$1 ? '[^\/.]*?' : '[^\/.]+?'/e;
+    $rest = "(?>$part)$rest";
+  }
+
+  return "(?>$regex)";
 }
 
 sub _tokenize {

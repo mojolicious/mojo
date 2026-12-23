@@ -7,7 +7,8 @@ sub register {
   my ($self, $app, $conf) = @_;
 
   my $path  = (keys %$conf)[0];
-  my $embed = Mojo::Server->new->load_app($conf->{$path})->secrets($app->secrets)->log($app->log);
+  my $embed = Mojo::Server->new->load_app($conf->{$path}, {mode => $app->mode});
+  $embed->secrets($app->secrets)->log($app->log);
 
   # Extract host
   my $host;
@@ -39,6 +40,7 @@ Mojolicious::Plugin::Mount - Application mount plugin
   my $app = $example->pattern->defaults->{app};
   $app->config(foo => 'bar');
   $app->log(app->log);
+  $app->sessions->cookie_name('example');
 
   # Mount application with host
   plugin Mount => {'example.com' => '/home/sri/myapp.pl'};
@@ -52,6 +54,9 @@ Mojolicious::Plugin::Mount - Application mount plugin
 =head1 DESCRIPTION
 
 L<Mojolicious::Plugin::Mount> is a plugin that allows you to mount whole L<Mojolicious> applications.
+
+Note that mounted applications use the secrets of the host application, so sessions are shared between all applications
+with the same L<Mojolicious::Sessions/"cookie_name">. Applications with their own users should use a different name.
 
 The code of this plugin is a good example for learning to build new plugins, you're welcome to fork it.
 

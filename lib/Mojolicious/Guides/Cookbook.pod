@@ -63,9 +63,9 @@ In L<Mojolicious> this event loop is L<Mojo::IOLoop>.
 
 A reverse proxy architecture is a deployment technique used in many production environments, where a I<reverse proxy>
 server is put in front of your application to act as the endpoint accessible by external clients. It can provide a lot
-of benefits, like terminating SSL connections from the outside, limiting the number of concurrent open sockets towards
-the Mojolicious application (or even using Unix sockets), balancing load across multiple instances, or supporting
-several applications through the same IP/port.
+of benefits, like terminating SSL connections from the outside, buffering requests from slow clients, limiting the
+number of concurrent open sockets towards the Mojolicious application (or even using Unix sockets), balancing load
+across multiple instances, or supporting several applications through the same IP/port.
 
                    ..........................................
                    :                                        :
@@ -262,7 +262,7 @@ And then we are going to need a C<Dockerfile> describing the container. A very s
   COPY . .
   RUN cpanm --installdeps -n .
   EXPOSE 3000
-  CMD ./myapp.pl prefork
+  CMD ./myapp.pl prefork -m production
 
 It uses the latest L<Perl container|https://hub.docker.com/_/perl> from Docker Hub, copies all the contents of your
 application directory into the container, installs CPAN dependencies with L<App::cpanminus>, and then starts the
@@ -350,13 +350,13 @@ L<Hypnotoad|Mojo::Server::Hypnotoad> makes zero downtime software upgrades (hot 
 above, but on modern operating systems that support the C<SO_REUSEPORT> socket option, there is also another method
 available that works with all built-in web servers.
 
-  $ ./script/my_app prefork -P /tmp/first.pid -l http://*:8080?reuse=1
+  $ ./script/my_app prefork -m production -P /tmp/first.pid -l http://*:8080?reuse=1
   Web application available at http://127.0.0.1:8080
 
 All you have to do, is to start a second web server listening to the same port, and stop the first web server
 gracefully afterwards.
 
-  $ ./script/my_app prefork -P /tmp/second.pid -l http://*:8080?reuse=1
+  $ ./script/my_app prefork -m production -P /tmp/second.pid -l http://*:8080?reuse=1
   Web application available at http://127.0.0.1:8080
   $ kill -s TERM `cat /tmp/first.pid`
 
@@ -409,6 +409,7 @@ a C<CGI> script. Its use in production environments is discouraged though, becau
 is very slow and many web servers are making it exceptionally hard to configure properly. Additionally, many real-time
 web features, such as WebSockets, are not available.
 
+  SetEnv MOJO_MODE production
   ScriptAlias / /home/sri/my_app/script/my_app/
 
 =head2 Envoy
@@ -469,6 +470,8 @@ and Ruby's Rack. L<Mojolicious> applications are ridiculously simple to deploy w
 real-time web features, such as WebSockets, are not available.
 
   $ plackup ./script/my_app
+
+The operating mode of your application is set with the C<-E> option, which defaults to C<development>.
 
 L<Plack> provides many server and protocol adapters for you to choose from, such as C<FCGI>, C<uWSGI> and C<mod_perl>.
 
@@ -1052,7 +1055,7 @@ HTTP protocol for transport.
 
         // Subscribe to "log" event
         events.addEventListener('log', function (event) {
-          document.body.innerHTML += event.data + '<br/>';
+          document.body.append(event.data, document.createElement('br'));
         }, false);
       </script>
     </body>

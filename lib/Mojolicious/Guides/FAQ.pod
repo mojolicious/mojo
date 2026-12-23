@@ -160,6 +160,12 @@ a message body, since every parameter uses a lot more memory than its size on th
 you can use the attribute L<Mojo::Message/"max_params"> or C<MOJO_MAX_PARAMS> environment variable to change this
 value.
 
+=head2 What does the error "Maximum number of cookies exceeded" mean?
+
+This protection mechanism limits how many cookies are allowed to be parsed from the C<Cookie> header of a request,
+since every cookie uses a lot more memory than its size on the wire. The limit is 1000 by default, you can use the
+attribute L<Mojo::Message::Request/"max_cookies"> or C<MOJO_MAX_COOKIES> environment variable to change this value.
+
 =head2 What does "Your secret passphrase needs to be changed" mean?
 
 L<Mojolicious> uses secret passphrases for security features such as signed cookies. It defaults to using

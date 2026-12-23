@@ -79,6 +79,8 @@ subtest 'Multipart boundary detection' => sub {
   $content->headers->content_type('MultiPart/Form-Data; BounDaRy="foo 123"');
   is $content->boundary, 'foo 123',                'right boundary';
   is $content->boundary, $content->build_boundary, 'same boundary';
+  $content->headers->content_type('text/plain; foo=multipart; boundary=bar');
+  is $content->boundary, undef, 'no boundary';
 };
 
 subtest 'Charset detection' => sub {

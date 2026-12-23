@@ -43,9 +43,10 @@ EOF
   my $latest = eval {
     $self->app->ua->max_redirects(10)
       ->tap(sub { $_->proxy->detect })
-      ->get('fastapi.metacpan.org/v1/release/Mojolicious')
+      ->get('https://fastapi.metacpan.org/v1/release/Mojolicious')
       ->result->json->{version};
   } or return;
+  return unless $latest =~ /^[0-9.]+\z/;
 
   my $msg = 'This version is up to date, have fun!';
   $msg = 'Thanks for testing a development release, you are awesome!' if $latest < $Mojolicious::VERSION;

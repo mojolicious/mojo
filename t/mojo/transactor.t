@@ -317,6 +317,13 @@ subtest 'Multipart form with filename ("0")' => sub {
   is $tx->req->upload('0')->slurp,                'whatever', 'right content';
 };
 
+subtest 'Multipart form with line breaks in name and filename' => sub {
+  my $file = {content => 'whatever', filename => "c\x0a\"d\".txt"};
+  my $tx   = $t->tx(POST => 'http://example.com/foo' => form => {"a\x0d\x0ab" => $file});
+  is $tx->req->content->parts->[0]->headers->content_disposition,
+    'form-data; name="a%0D%0Ab"; filename="c%0A%22d%22.txt"', 'right "Content-Disposition" value';
+};
+
 subtest 'Multipart form with asset and filename (UTF-8)' => sub {
   my $snowman = encode 'UTF-8', '☃';
   my $tx      = $t->tx(POST => 'http://example.com/foo' => form =>
@@ -568,6 +575,24 @@ subtest 'WebSocket handshake' => sub {
   ok $tx->is_websocket, 'is a WebSocket';
 };
 
+subtest 'WebSocket handshake with compression' => sub {
+  my $upgrade = sub {
+    my ($offer, $extensions) = @_;
+    my $tx = $t->websocket('ws://127.0.0.1:3000/echo');
+    $tx->req->headers->sec_websocket_extensions($offer) if $offer;
+    server_handshake $tx;
+    $tx->res->code(101)->headers->sec_websocket_extensions($extensions);
+    return $t->upgrade($tx);
+  };
+
+  ok $upgrade->('permessage-deflate', 'permessage-deflate')->compressed, 'compression has been activated';
+  ok $upgrade->('foo, permessage-deflate; client_max_window_bits', 'permessage-deflate; a=b')->compressed,
+    'compression has been activated';
+  is $upgrade->(undef, 'permessage-deflate'), undef, 'handshake failed';
+  is $upgrade->('foo', 'permessage-deflate'), undef, 'handshake failed';
+  is $upgrade->('foo', 'foo')->compressed,    undef, 'no compression';
+};
+
 subtest 'WebSocket handshake with header' => sub {
   my $tx = $t->websocket('wss://127.0.0.1:3000/echo' => {DNT => 1});
   is $tx->req->url->to_abs,                                   'https://127.0.0.1:3000/echo', 'right URL';
@@ -733,13 +758,14 @@ subtest '302 redirect (dynamic)' => sub {
   $tx->res->headers->location('http://example.com/bar');
   $tx->req->content->write_chunk('whatever' => sub { shift->finish });
   $tx = $t->redirect($tx);
-  is $tx->req->method,            'GET',                    'right method';
-  is $tx->req->url->to_abs,       'http://example.com/bar', 'right URL';
-  is $tx->req->headers->accept,   undef,                    'no "Accept" value';
-  is $tx->req->headers->location, undef,                    'no "Location" value';
-  is $tx->req->body,              '',                       'no content';
-  is $tx->res->code,              undef,                    'no status';
-  is $tx->res->headers->location, undef,                    'no "Location" value';
+  is $tx->req->method,                                  'GET',                    'right method';
+  is $tx->req->url->to_abs,                             'http://example.com/bar', 'right URL';
+  is $tx->req->headers->accept,                         undef,                    'no "Accept" value';
+  is $tx->req->headers->location,                       undef,                    'no "Location" value';
+  is $tx->req->body,                                    '',                       'no content';
+  is $tx->req->fix_headers->headers->transfer_encoding, undef,                    'no "Transfer-Encoding" value';
+  is $tx->res->code,                                    undef,                    'no status';
+  is $tx->res->headers->location,                       undef,                    'no "Location" value';
 };
 
 subtest '302 redirect with content' => sub {
@@ -785,13 +811,25 @@ subtest '303 redirect (dynamic)' => sub {
   $tx->res->headers->location('http://example.com/bar');
   $tx->req->content->write_chunk('whatever' => sub { shift->finish });
   $tx = $t->redirect($tx);
-  is $tx->req->method,            'GET',                    'right method';
-  is $tx->req->url->to_abs,       'http://example.com/bar', 'right URL';
-  is $tx->req->headers->accept,   undef,                    'no "Accept" value';
-  is $tx->req->headers->location, undef,                    'no "Location" value';
-  is $tx->req->body,              '',                       'no content';
-  is $tx->res->code,              undef,                    'no status';
-  is $tx->res->headers->location, undef,                    'no "Location" value';
+  is $tx->req->method,                                  'GET',                    'right method';
+  is $tx->req->url->to_abs,                             'http://example.com/bar', 'right URL';
+  is $tx->req->headers->accept,                         undef,                    'no "Accept" value';
+  is $tx->req->headers->location,                       undef,                    'no "Location" value';
+  is $tx->req->body,                                    '',                       'no content';
+  is $tx->req->fix_headers->headers->transfer_encoding, undef,                    'no "Transfer-Encoding" value';
+  is $tx->res->code,                                    undef,                    'no status';
+  is $tx->res->headers->location,                       undef,                    'no "Location" value';
+};
+
+subtest '302 and 307 redirect (without cookie jar)' => sub {
+  for my $code (302, 307) {
+    my $tx = $t->tx(POST => 'http://mojolicious.org/foo' => 'whatever');
+    ok $tx->req->with_jar, 'cookie jar is used';
+    $tx->req->with_jar(0);
+    $tx->res->code($code);
+    $tx->res->headers->location('http://example.com/bar');
+    ok !$t->redirect($tx)->req->with_jar, 'cookie jar is still not used';
+  }
 };
 
 subtest '303 redirect (additional headers)' => sub {
@@ -817,6 +855,19 @@ subtest '303 redirect (additional headers)' => sub {
   is $tx->req->body,                   '',                       'no content';
   is $tx->res->code,                   undef,                    'no status';
   is $tx->res->headers->location,      undef,                    'no "Location" value';
+};
+
+subtest 'Redirects with proxy credentials' => sub {
+  for my $code (302, 307) {
+    my $tx = $t->tx(GET => 'http://mojolicious.org/foo');
+    $tx->req->proxy(Mojo::URL->new('http://foo:bar@127.0.0.1:8080'))->fix_headers;
+    is $tx->req->headers->proxy_authorization, 'Basic Zm9vOmJhcg==', 'right "Proxy-Authorization" value';
+    $tx->res->code($code);
+    $tx->res->headers->location('https://example.com/bar');
+    $tx = $t->redirect($tx);
+    is $tx->req->url->to_abs,                  'https://example.com/bar', 'right URL';
+    is $tx->req->headers->proxy_authorization, undef,                     'no "Proxy-Authorization" value';
+  }
 };
 
 subtest 'Simple 307 redirect' => sub {

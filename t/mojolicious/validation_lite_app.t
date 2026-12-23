@@ -140,6 +140,8 @@ subtest 'Num' => sub {
   ok !$v->required('baz')->num->is_valid, 'not valid';
   is_deeply $v->error('baz'), [qw(num 1)], 'right error';
   is_deeply $v->failed,       ['baz'],     'right names';
+  $v = $t->app->validation->input({foo => "23\n"});
+  ok !$v->required('foo')->num->is_valid, 'not valid';
   $v = $t->app->validation->input({foo => 23});
   ok $v->required('foo')->num(22, 24)->is_valid, 'valid';
   $v = $t->app->validation->input({foo => 23});
@@ -266,6 +268,10 @@ subtest 'Comma separated' => sub {
   $v = $t->app->validation->input({foo => ['One,, Two,', 'Three']});
   ok $v->required('foo', 'comma_separated')->is_valid, 'valid';
   is_deeply $v->output, {foo => ['One', '', 'Two', '', 'Three']}, 'right result';
+
+  $v = $t->app->validation->input({foo => " one  two \n,\t , three "});
+  ok $v->required('foo', 'comma_separated')->is_valid, 'valid';
+  is_deeply $v->output, {foo => [' one  two', '', 'three ']}, 'right result';
 
   $v = $t->app->validation->input({foo => ['one,, two,', 'three']});
   ok $v->required('foo', 'comma_separated', 'trim', 'not_empty')->is_valid, 'valid';

@@ -2,7 +2,7 @@ package Mojo::Headers;
 use Mojo::Base -base;
 
 use Carp       qw(croak);
-use Mojo::Util qw(header_params monkey_patch);
+use Mojo::Util qw(monkey_patch);
 
 has max_line_size => sub { $ENV{MOJO_MAX_LINE_SIZE} || 8192 };
 has max_lines     => sub { $ENV{MOJO_MAX_LINES}     || 100 };
@@ -22,7 +22,11 @@ for my $header (keys %NAMES) {
   $name =~ y/-/_/;
   monkey_patch __PACKAGE__, $name, sub {
     my $self = shift;
-    $self->{headers}{$header} = [@_] and return $self if @_;
+    if (@_) {
+      tr/\x0d\x0a// and croak "Invalid characters in $NAMES{$header} header" for @_;
+      $self->{headers}{$header} = [@_];
+      return $self;
+    }
     return undef unless my $headers = $self->{headers}{$header};
     return join ', ', @$headers;
   };
@@ -107,9 +111,9 @@ sub links {
 
   my $header = $self->link // '';
   my $data   = {};
-  while ($header =~ s/^[,\s]*<(.+?)>//) {
+  while ($header =~ /\G[,\s]*<(.+?)>/gc) {
     my $target = $1;
-    (my $params, $header) = header_params $header;
+    my $params = Mojo::Util::_header_params(\$header);
     $data->{$params->{rel}} //= {%$params, link => $target} if defined $params->{rel};
   }
 
@@ -135,19 +139,19 @@ sub parse {
     chop $line if substr($line, -1) eq "\x0d";
 
     # Check line size limit
-    if ($len > $size || @$headers >= $lines) {
+    if ($len > $size || $self->{lines}++ >= $lines) {
       @$self{qw(state limit)} = ('finished', 1);
       return $self;
     }
 
     # New header
-    if ($line =~ /^(\S[^:\x0d]*)(?<!\s):\s*([^\x0d]*)$/) { push @$headers, [$1, $2] }
+    if ($line =~ /^(\S[^:\x0d]*)(?<!\s):[ \t]*+([^\x0d]*+)$/) { push @$headers, [$1, $2] }
 
     # New header (invalid whitespace before colon or bare carriage return)
-    elsif (($line =~ tr/\x0d/ /r) =~ /^(\S[^:]*):\s*(.*)$/) { push @$headers, [$1, $2]; $self->{invalid} = 1 }
+    elsif (($line =~ tr/\x0d/ /r) =~ /^(\S[^:]*):[ \t]*(.*)$/) { push @$headers, [$1, $2]; $self->{invalid} = 1 }
 
     # Multi-line
-    elsif (@$headers && $line =~ s/^\s+//) {
+    elsif (@$headers && $line =~ s/^[ \t]+//) {
       $self->{invalid} = 1 if $line =~ tr/\x0d/ /;
       $headers->[-1][1] .= " $line";
     }
@@ -156,7 +160,7 @@ sub parse {
     else {
       $self->{invalid} = 1 if length $line;
       $self->add(@$_) for @$headers;
-      @$self{qw(state cache)} = ('finished', []);
+      @$self{qw(state cache lines)} = ('finished', [], 0);
       return $self;
     }
   }

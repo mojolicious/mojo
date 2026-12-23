@@ -1,16 +1,20 @@
 package Mojo::Cookie::Request;
 use Mojo::Base 'Mojo::Cookie';
 
-use Mojo::Util qw(quote split_header);
+use Carp       qw(croak);
+use Mojo::Util qw(quote unquote);
 
 sub parse {
   my ($self, $str) = @_;
 
   my @cookies;
-  my @pairs = map {@$_} @{split_header $str // ''};
-  while (my ($name, $value) = splice @pairs, 0, 2) {
-    next if $name =~ /^\$/;
-    push @cookies, $self->new(name => $name, value => $value // '');
+  for my $pair (split /;/, $str // '') {
+    my ($name, $value) = split /=/, $pair, 2;
+    next unless defined $name;
+    $value //= '';
+    s/^[ \t]+//             for $name, $value;
+    s/(?<![ \t])[ \t]++\z// for $name, $value;
+    push @cookies, $self->new(name => $name, value => unquote $value) if $name =~ /^[^\$]/;
   }
 
   return \@cookies;
@@ -20,7 +24,11 @@ sub to_string {
   my $self = shift;
   return '' unless length(my $name = $self->name // '');
   my $value = $self->value // '';
-  return join '=', $name, $value =~ /[,;" ]/ ? quote $value : $value;
+
+  # Quotes do not protect semicolons
+  tr/;// and croak qq{Invalid characters in cookie "$name"} for $name, $value;
+
+  return join '=', $name, $value =~ /[," ]/ ? quote $value : $value;
 }
 
 1;

@@ -85,6 +85,43 @@ $r->get(
     Mojo::IOLoop->timer(0.1 => sub { $c->write("Six!") });
   }
 );
+$r->get(
+  '/cookie' => sub {
+    my $c      = shift;
+    my $before = $c->cookie('test') // 'none';
+    $c->cookie(test => 'works')->render(text => $before);
+  }
+);
+
+# Test server with unusual responses
+my $raw;
+my $raw_id = Mojo::IOLoop->server(
+  {address => '127.0.0.1'} => sub {
+    my ($loop, $stream) = @_;
+    $stream->on(read => sub { shift->write($raw) });
+  }
+);
+my $raw_port = Mojo::IOLoop->acceptor($raw_id)->port;
+
+# Test server with full control over the connection
+my $backend;
+my $backend_id   = Mojo::IOLoop->server({address => '127.0.0.1'} => sub { $backend->($_[1]) });
+my $backend_port = Mojo::IOLoop->acceptor($backend_id)->port;
+
+my ($client_stream, $before);
+get '/backend' => sub {
+  my $c = shift;
+  $client_stream = Mojo::IOLoop->stream($c->tx->connection);
+  $before->($c) if $before;
+  $c->proxy->get_p("http://127.0.0.1:$backend_port");
+};
+
+my $raw_headers;
+get '/raw' => sub {
+  my $c = shift;
+  $c->tx->on(finish => sub { $raw_headers = shift->res->headers->to_hash });
+  $c->proxy->get_p("http://127.0.0.1:$raw_port");
+};
 
 get '/proxy1/*target' => sub {
   my $c      = shift;
@@ -225,6 +262,144 @@ subtest 'Response modification' => sub {
     ->header_is('X-Mojo-Proxy1' => 'just')
     ->header_is('X-Mojo-Proxy2' => 'works!')
     ->content_is('Three!');
+};
+
+subtest 'Cookies are not shared' => sub {
+  $t->reset_session;
+  $t->get_ok('/proxy1/cookie')->status_is(200)->header_like('Set-Cookie' => qr/test=works/)->content_is('none');
+  is_deeply $t->app->ua->cookie_jar->all, [], 'no cookies';
+  $t->get_ok('/proxy1/cookie')->status_is(200)->content_is('none');
+};
+
+subtest 'Unexpected 1xx response' => sub {
+  $raw = "HTTP/1.1 103 Early Hints\x0d\x0aLink: </foo>\x0d\x0a\x0d\x0a"
+    . "HTTP/1.1 200 OK\x0d\x0aContent-Length: 5\x0d\x0a\x0d\x0aHello";
+  $t->get_ok('/raw')->status_is(200)->header_exists_not('Link')->content_is('Hello');
+};
+
+subtest 'Chunked response with "Content-Length" header' => sub {
+  $raw = "HTTP/1.1 200 OK\x0d\x0aContent-Length: 3\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a"
+    . "5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a";
+  $t->get_ok('/raw')->status_is(200)->content_is('Hello');
+  is $raw_headers->{'Transfer-Encoding'}, 'chunked', 'right "Transfer-Encoding" value';
+  is $raw_headers->{'Content-Length'},    undef,     'no "Content-Length" value';
+};
+
+subtest 'Connection problems' => sub {
+  my $request = sub {
+    my ($method, $cb) = @_;
+    my $promise = Mojo::Promise->new;
+    my $buffer  = '';
+    Mojo::IOLoop->client(
+      {port => $t->ua->server->nb_url->port} => sub {
+        my ($loop, $err, $stream) = @_;
+        $stream->on(read  => sub { $buffer .= pop and $cb && $cb->($stream) });
+        $stream->on(close => sub { $promise->resolve($buffer) });
+        $stream->write("$method /backend HTTP/1.1\x0d\x0a\x0d\x0a");
+      }
+    );
+    return $promise->timeout(5 => 'Timeout');
+  };
+
+  # Very large response
+  my $large = sub {
+    my ($closed, $start) = @_;
+    return sub {
+      my $stream = shift;
+      $stream->on(close => sub { $closed->resolve(shift->bytes_written) });
+      $stream->on(
+        read => sub {
+          my $stream = shift;
+          $start->() if $start;
+          my $cb;
+          $cb = sub { shift->write('a' x 100000 => $cb) };
+          $stream->write("HTTP/1.1 200 OK\x0d\x0aContent-Length: 100000000\x0d\x0a\x0d\x0a" => $cb);
+        }
+      );
+    };
+  };
+  my $wait = sub {
+    my ($result, $err);
+    shift->then(sub { $result = shift }, sub { $err = shift })->wait;
+    return $result // $err;
+  };
+
+  subtest 'HEAD request' => sub {
+    my $closed = Mojo::Promise->new;
+    $backend = $large->($closed);
+    $t->head_ok('/backend')->status_is(200)->header_is('Content-Length' => 100000000)->content_is('');
+    cmp_ok $wait->($closed->timeout(5 => 1e9)), '<', 50000000, 'backend connection has been closed early';
+    $t->get_ok('/proxy1/res1')->status_is(200)->content_is('One!');
+    ok $t->tx->kept_alive, 'client connection has been kept alive';
+  };
+
+  subtest 'Client disconnects before the response' => sub {
+    my $closed = Mojo::Promise->new;
+    $backend = $large->($closed, sub { $client_stream->close });
+    $request->('GET');
+    cmp_ok $wait->($closed->timeout(5 => 1e9)), '<', 50000000, 'backend connection has been closed early';
+  };
+
+  subtest 'Client disconnects during the response' => sub {
+    my $closed = Mojo::Promise->new;
+    $backend = $large->($closed);
+    $request->('GET', sub { shift->close });
+    cmp_ok $wait->($closed->timeout(5 => 1e9)), '<', 50000000, 'backend connection has been closed early';
+  };
+
+  subtest 'Slow client' => sub {
+    my ($first, $finished) = (undef, Mojo::Promise->new);
+    $backend = sub {
+      my $stream = shift;
+      $stream->on(
+        read => sub {
+          return $stream->write("HTTP/1.1 200 OK\x0d\x0aConnection: close\x0d\x0aContent-Length: 2\x0d\x0a\x0d\x0aOk")
+            if $first;
+          $first = $stream;
+          $stream->write("HTTP/1.1 200 OK\x0d\x0aContent-Length: 5000001\x0d\x0a\x0d\x0a" . 'a' x 5000000);
+        }
+      );
+    };
+
+    # Backpressure rises with the last byte of the response
+    $before = sub {
+      my $c = shift;
+      $client_stream->high_water_mark(10000000);
+      my $id;
+      $id = Mojo::IOLoop->recurring(
+        0.05 => sub {
+          return unless $client_stream->bytes_waiting > 1000000;
+          Mojo::IOLoop->remove($id);
+          $client_stream->high_water_mark(1);
+          Mojo::IOLoop->timer(0.25 => sub { $first->write('a') });
+          Mojo::IOLoop->timer(0.5  => sub { $finished->resolve });
+        }
+      );
+    };
+    my $client;
+    $request->('GET', sub { ($client = shift)->stop });
+    $wait->($finished->timeout(5));
+    undef $before;
+    my $ua = $t->app->ua;
+    is $wait->($ua->get_p("http://127.0.0.1:$backend_port")->then(sub { shift->res->body })->timeout(2 => 'Timeout')),
+      'Ok', 'backend connection is usable';
+    $_->close for $client, $first;
+  };
+
+  subtest 'Backend disconnects during the response' => sub {
+    my $response;
+    $backend = sub {
+      shift->on(
+        read => sub {
+          shift->write($response => sub { shift->close });
+        }
+      );
+    };
+    $response = "HTTP/1.1 200 OK\x0d\x0aContent-Length: 10\x0d\x0a\x0d\x0aHello";
+    like $wait->($request->('GET')), qr/\x0d\x0a\x0d\x0aHello$/, 'connection closed after incomplete response';
+    $response = "HTTP/1.1 200 OK\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a5\x0d\x0aHello\x0d\x0a";
+    like $wait->($request->('GET')), qr/\x0d\x0a\x0d\x0a5\x0d\x0aHello$/, 'connection closed without last chunk';
+  };
 };
 
 done_testing();

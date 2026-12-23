@@ -1,6 +1,7 @@
 package Mojo::Cookie::Response;
 use Mojo::Base 'Mojo::Cookie';
 
+use Carp qw(croak);
 use Mojo::Date;
 use Mojo::Util qw(quote split_cookie_header);
 
@@ -34,8 +35,12 @@ sub to_string {
 
   # Name and value
   return '' unless length(my $name = $self->name // '');
-  my $value  = $self->value // '';
-  my $cookie = join '=', $name, $value =~ /[,;" ]/ ? quote $value : $value;
+  my $value = $self->value // '';
+
+  # Browsers do not care about quotes and would treat everything after a semicolon as attributes
+  tr/;// and croak qq{Invalid characters in cookie "$name"}
+    for $name, $value, grep {defined} $self->domain, $self->path, $self->samesite, $self->max_age;
+  my $cookie = join '=', $name, $value =~ /[," ]/ ? quote $value : $value;
 
   # "expires"
   my $expires = $self->expires;

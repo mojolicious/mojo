@@ -1,14 +1,29 @@
 
 9.56  UNRELEASED
+  - Added EXPERIMENTAL max_cookies attribute to Mojo::Message::Request.
   - Added EXPERIMENTAL max_params attribute to Mojo::Message.
+  - Added EXPERIMENTAL max_cookies attribute to Mojo::UserAgent::CookieJar.
+  - Added EXPERIMENTAL max_total_cookies attribute to Mojo::UserAgent::CookieJar.
+  - Added EXPERIMENTAL with_jar attribute to Mojo::Message::Request.
+  - Added EXPERIMENTAL handshake event to Mojo::IOLoop::Server.
   - Added EXPERIMENTAL tls_timeout option to listen method in Mojo::IOLoop::Server.
   - Added name argument to encrypt_cookie and decrypt_cookie functions in Mojo::Util.
   - Changed Mojolicious to log the reminder about the insecure default secret passphrase with the warn level, so it is
     also visible in production.
   - Reverted a previous change to Mojolicious::Routes where routes added, removed or renamed after the first lookup
     were found by url_for, since routes are considered final once the application has started handling requests.
+  - Changed Mojo::SSE to skip events without data, as required by the specification.
+  - Changed Mojo::EventEmitter so subscribers added while an event is being emitted are only called the next time it is
+    emitted.
+  - Improved performance of Server-Sent Events and chunked messages.
   - Improved routing and rendering performance by keeping recently used entries in Mojo::Cache, so popular routes are
     not removed from the cache by many distinct paths, like "/user/:id" with many ids.
+  - Improved network_contains function in Mojo::Util to support IPv4-mapped IPv6 addresses.
+  - Improved cpanify command to support the MOJO_PAUSE_PASSWORD environment variable.
+  - Improved performance of :has(), :is(), :not(), :first-of-type and descendant combinators in Mojo::DOM::CSS,
+    especially for large and deeply nested documents.
+  - Improved performance of ancestors, children, following, preceding, next, previous, strip, remove, replace, append,
+    prepend, namespace and val methods in Mojo::DOM.
   - Fixed a security issue in Mojo::Server::Daemon where WebSocket clients could use large amounts of memory by sending
     ping frames without reading the pong responses. Control frames larger than 125 bytes are now rejected as well.
   - Fixed a security issue in Mojolicious::Controller where encrypted cookies were not bound to their name, so values
@@ -21,6 +36,142 @@
   - Fixed a security issue in Mojo::Message::Request where requests with malformed headers, invalid Content-Length
     values or unsupported Transfer-Encoding values could be used for HTTP request smuggling. Such requests now result
     in an error and the connection is closed after the response.
+  - Fixed a security issue in Mojo::Server::Daemon where requests with too many headers were still passed to the
+    application without any of their headers, so applications behind a reverse proxy saw the address of the proxy
+    instead of the client. Requests with a bad start-line, bad headers or ambiguous framing now get a 400 response
+    without reaching the application.
+  - Fixed a security issue where requests with many tiny cookies could use large amounts of memory and CPU time. The
+    number of cookies is now limited to 1000 by default.
+  - Fixed a security issue in Mojo::Content where trailing headers of chunked messages were merged into the normal
+    headers, so clients could add values to headers like X-Forwarded-For. Trailing headers are now discarded.
+  - Fixed a security issue in Mojo::Cookie::Request and Mojo::Cookie::Response where values containing semicolons could
+    be used to add attributes to cookies and to inject other cookies, such as the session cookie. Cookies containing
+    semicolons now result in an exception, quotes no longer protect semicolons, and request cookies are only separated
+    by semicolons, as required by RFC 6265.
+  - Fixed a security issue where the pure-Perl implementation of Mojo::JSON needed hundreds of times more memory than
+    the size of the JSON document to decode long strings.
+  - Fixed a security issue in Mojo::Transaction::WebSocket where many small compressed messages could block the event
+    loop for many seconds. Other events are now handled in between.
+  - Fixed a security issue in Mojo::Path where canonicalize was very slow for paths with many empty parts, so servers
+    could block the user agent for many seconds with a redirect.
+  - Fixed a security issue in Mojo::UserAgent::CookieJar where servers could set cookies for whole top-level domains
+    like "com".
+  - Fixed a security issue in Mojo::Content where requests with malformed chunks or unusual whitespace in the
+    Transfer-Encoding header could be used for HTTP request smuggling. Such requests now result in an error and the
+    connection is closed after the response.
+  - Fixed a security issue in Mojo::Content where small requests could block the server for many seconds, with very long
+    chunk sizes, Content-Type headers or Server-Sent Events. Server-Sent Events are now only parsed if the sse event
+    has subscribers.
+  - Fixed a security issue in Mojo::Message::Request where clients could choose very slow character encodings, to block
+    the server for many seconds. Note that the charset from the Content-Type header is now ignored for requests, so if
+    you need something other than UTF-8, you have to set the default_charset attribute.
+  - Fixed a security issue in Mojo::Content where small compressed responses could block the user agent for many seconds
+    or use large amounts of memory, because size limits were checked too late.
+  - Fixed a security issue in Mojo::Headers where methods for common headers, like location, accepted line breaks, which
+    could be used for header injection.
+  - Fixed a security issue in Mojo::UserAgent where proxy credentials were sent to the target server, if a connection
+    through a HTTPS or SOCKS proxy was reused, or after a redirect from HTTP to HTTPS.
+  - Fixed a security issue in Mojo::UserAgent where connections were reused after incomplete requests, or responses with
+    ambiguous framing, which could be used to interfere with later requests on the same connection. The Content-Length
+    and Transfer-Encoding headers of requests are now always generated, unless the content is dynamic.
+  - Fixed a security issue in Mojo::UserAgent where cookies, including secure ones, were sent unencrypted to the proxy
+    with CONNECT requests, and where the proxy could set cookies for the target server.
+  - Fixed a security issue in Mojolicious::Plugin::DefaultHelpers where the proxy helpers stored cookies in the shared
+    cookie jar of the application, so they were also sent with the proxied requests of other users. Cookies now have to
+    be forwarded explicitly.
+  - Fixed a security issue in Mojolicious::Plugin::DefaultHelpers where the proxy helpers continued to receive the whole
+    response from the backend for HEAD requests and clients that had already disconnected, which could use large amounts
+    of memory, and where paused backend connections were reused, so later requests could time out.
+  - Fixed a security issue in Mojo::UserAgent::CookieJar where servers could block the user agent for many seconds with
+    a large number of cookies. The number of cookies is now limited to 180 per domain and 3000 in total.
+  - Fixed a security issue in Mojo::UserAgent::CookieJar where cookie files were readable by other users. New files are
+    now only accessible by their owner, and the permissions of existing files are preserved.
+  - Fixed a security issue in Mojo::UserAgent where host names containing a null character, from a redirect for example,
+    could be used to steal cookies of other domains. Invalid host names now result in an error.
+  - Fixed a security issue in Mojo::Transaction::HTTP where many small 1xx responses could use large amounts of memory.
+  - Fixed a security issue in Mojo::Exception where user input in exception messages could be used to open pipes,
+    devices and very large files, which could block the server or use large amounts of memory. Only files up to 1MB are
+    now used for context information.
+  - Fixed a security issue in Mojo::Exception where long exception messages could block the server for many seconds.
+  - Fixed a security issue in Mojolicious::Types where small requests with a malformed Accept header could block the
+    server for many seconds.
+  - Fixed a security issue in Mojolicious::Routes::Pattern where long paths could block the server for many seconds, if
+    a route contained multiple placeholders between two slashes, like "/<year>-<month>-<day>".
+  - Fixed a security issue in Mojolicious::Validator where values with a lot of whitespace could block the server for
+    many seconds, if the comma_separated filter was used.
+  - Fixed a security issue in Mojo::Server::Daemon and Mojo::UserAgent where many tiny WebSocket frames could block the
+    event loop for many seconds. This also makes sending many WebSocket messages at once up to 6x faster.
+  - Fixed a security issue in Mojo::EventEmitter where removing many one-time events was very slow, so WebSocket clients
+    could block servers that use drain callbacks for many seconds.
+  - Fixed a security issue in Mojo::Transaction::WebSocket where servers could use large amounts of memory by sending
+    ping frames without reading the pong responses. If more than 100 of them are waiting to be written, only the most
+    recent ping frame gets a response.
+  - Fixed a security issue in Mojo::Transaction::WebSocket where data was still buffered after the message size limit
+    had been exceeded. Everything received after a close frame has been sent is now ignored.
+  - Fixed a security issue in Mojo::IOLoop::Stream where clients closing a paused connection could cause high CPU usage
+    until the inactivity timeout.
+  - Fixed a security issue in Mojo::URL where relative URLs with a path starting with two slashes were mistaken for URLs
+    with a host, so requests like "//example.com/foo" could make url_for and redirect_to point to other sites.
+  - Fixed a security issue in Mojolicious::Command::Author::generate::dockerfile where the generated Dockerfile started
+    the application in development mode, so error pages could reveal its configuration and secrets.
+  - Fixed a security issue in Mojolicious::Static where the source of templates with variants from the DATA section was
+    served as static files.
+  - Fixed a security issue in Mojo::IOLoop where unfinished TLS handshakes were not counted towards the connection
+    limit, so clients could use up all file descriptors.
+  - Fixed a security issue in Mojo::DOM where small HTML documents with incomplete tags, processing instructions, CDATA
+    sections, very long entity names or table rows inside of SVG elements could take a very long time to parse.
+  - Fixed a security issue in Mojo::DOM where small HTML documents could block the event loop for many seconds, when
+    found nodes are inserted into other documents, siblings are used in reverse order, or relative selectors like "> p"
+    and ":has(> p)" are used with many elements.
+  - Fixed a security issue in Mojo::DOM::CSS where class selectors could take a very long time to match attribute values
+    containing a lot of whitespace.
+  - Fixed a bug in Mojo::Content where data following a chunked response became part of its content, if the response
+    did not arrive all at once.
+  - Fixed a bug in Mojo::Message::Request where empty lines arriving ahead of a request resulted in a "Bad request
+    start-line" error.
+  - Fixed a bug in Mojo::Message where the size of the start-line was not limited if it followed an empty line.
+  - Fixed a bug in Mojo::Transaction::HTTP where 1xx responses, like 103 Early Hints, removed all event subscribers and
+    size limits from the actual response. This also affected the proxy helpers.
+  - Fixed a bug in Mojo::UserAgent where the request timeout was not applied after a CONNECT request.
+  - Fixed a bug in Mojo::UserAgent where connections were reused after the insecure attribute had been disabled.
+  - Fixed a bug in Mojo::UserAgent::CookieJar where unencrypted responses could set and replace secure cookies.
+  - Fixed a bug in Mojo::UserAgent::Transactor where line breaks in names and filenames of multipart forms were not
+    escaped.
+  - Fixed a bug in Mojo::UserAgent::Proxy where the exclusion list matched parts of domain names, like "example.com" for
+    "notexample.com", and was case-sensitive.
+  - Fixed a bug in Mojo::UserAgent::Proxy where the HTTP_PROXY environment variable was used in CGI environments, where
+    it can be controlled by clients.
+  - Fixed a bug in Mojo::UserAgent::CookieJar where requests to a subdomain removed cookies without a domain attribute
+    of the parent domain.
+  - Fixed a bug in Mojo::UserAgent::CookieJar where looking up cookies for extremely long host names was very slow.
+  - Fixed a bug in Mojo::WebSocket where servers could activate compression that was not requested by the client. The
+    handshake now fails, as required by RFC 6455.
+  - Fixed a bug in Mojo::Transaction::HTTP where the number of unexpected 1xx responses was not limited.
+  - Fixed a bug in Mojo::Parameters where removing many parameters with the same name was very slow.
+  - Fixed a bug in Mojo::URL where invalid Punycode in host names could cause exceptions.
+  - Fixed a bug in Mojo::URL where the password method did not return passwords containing line breaks.
+  - Fixed a bug in Mojo::Transaction::HTTP where connections were kept alive, even though the content sent did not match
+    the Content-Length header, because a file was still growing for example.
+  - Fixed a bug in Mojo::Date where dates without a time zone, like "Sun, 06 Nov 1994 08:49:37", were parsed with the
+    wrong number of seconds. They are now invalid.
+  - Fixed a bug in Mojolicious::Types where MIME types followed by a tab in the Accept header were not detected.
+  - Fixed performance problems with very long headers in the links method of Mojo::Headers, the remote_address method of
+    Mojo::Transaction, Mojo::Date, and the compression support of Mojolicious::Renderer.
+  - Fixed a bug in Mojolicious::Plugin::Mount where mounted applications did not use the operating mode of the host
+    application, so they could still show the development mode error pages in production.
+  - Fixed a bug in Mojolicious::Plugin::DefaultHelpers where the proxy helpers made incomplete responses from the
+    backend look complete. The connection to the client is now closed instead.
+  - Fixed a bug in Mojolicious::Plugin::DefaultHelpers where the proxy helpers could generate responses with
+    Content-Length and Transfer-Encoding headers.
+  - Fixed a bug in Mojo::Transaction::WebSocket where incoming data could cause drain events before all data had been
+    sent.
+  - Fixed a bug in Mojo::SSE where line breaks in type and id values could be used to inject events. They now result in
+    an exception.
+  - Fixed a bug in Mojo::SSE where events starting with a comment were ignored, and where all whitespace at the
+    beginning of a value was removed instead of just one space.
+  - Fixed a bug in Mojo::Headers where multi-line headers were not limited by max_lines.
+  - Fixed a bug in Mojo::Content::MultiPart where the limits for headers and buffers were not enforced for individual
+    parts. Content nested more than 10 levels deep is also no longer parsed.
   - Fixed a bug in Mojo::Content where chunked messages could consume data belonging to the following message, if they
     also had a Content-Length header or were compressed.
   - Fixed a bug in Mojo::Headers where parsing a bare carriage return in a header value caused an exception, which
@@ -44,6 +195,24 @@
     had been read.
   - Fixed a bug in Mojo::Server::Daemon where WebSocket transactions did not get a finish event if the connection was
     closed before the handshake response had been sent. (dex4er)
+  - Fixed a bug in Mojo::Server where the X-Forwarded-Proto header was also accepted from clients that are not trusted
+    proxies.
+  - Fixed a bug in Mojo::Server::Prefork where process id files were created through symbolic links.
+  - Fixed a bug in Mojo::Log where control characters were not escaped.
+  - Fixed a bug in Mojolicious::Command::version where the latest version was requested without TLS.
+  - Fixed a bug in Mojo::DOM where processing instructions, CDATA sections and DOCTYPE declarations did not always end
+    at the first ">" in HTML documents.
+  - Fixed a bug in Mojo::DOM::CSS where selectors like "p:has(> a)" also matched elements outside of the element that
+    find and at were called on.
+  - Fixed a bug in Mojo::DOM where text containing "<" characters was split into multiple text nodes, which also
+    required very large amounts of memory.
+  - Fixed a bug in Mojo::UserAgent where host names with invalid characters, like "example.com:80x.example.org", were
+    not rejected.
+  - Fixed bugs in Mojo::DOM::CSS where :has() with descendant combinators could match the element itself, and :is() and
+    :not() did not match ancestors outside of the element that was searched.
+  - Fixed a bug in Mojolicious::Validator where the num check accepted values with a trailing newline.
+  - Fixed a bug in Mojo::Transaction::HTTP where connections were kept alive after HTTP/1.0 messages with a
+    Transfer-Encoding header, which is not allowed by the specification.
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

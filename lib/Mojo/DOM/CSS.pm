@@ -8,9 +8,10 @@ use constant DEBUG => $ENV{MOJO_DOM_CSS_DEBUG} || 0;
 
 has 'tree';
 
-# Sibling positions, collected once per parent for the duration of a selection, so selectors like "p + p" or
-# ":nth-child()" do not have to collect them again for every element (which would be quadratic)
-our $SIBLINGS;
+# Sibling positions and the results of combinators, collected once for the duration of a selection, so selectors like
+# "p + p", ":nth-child()", ":not(div p)" or ":has(p)" do not have to collect them again for every element (which would
+# be quadratic)
+our $CACHE;
 
 my $ESCAPE_RE = qr/\\[^0-9a-fA-F]|\\[0-9a-fA-F]{1,6}/;
 my $ATTR_RE   = qr/
@@ -27,7 +28,7 @@ my $ATTR_RE   = qr/
 sub matches {
   my $tree = shift->tree;
   return undef if $tree->[0] ne 'tag';
-  local $SIBLINGS = $SIBLINGS // {};
+  local $CACHE = $CACHE // {};
   return _match(_compile(@_), $tree, $tree, _root($tree));
 }
 
@@ -37,12 +38,12 @@ sub select_one { _select(1, shift->tree, _compile(@_)) }
 sub _absolutize { [map { _is_scoped($_) ? $_ : [[['pc', 'scope']], ' ', @$_] } @{shift()}] }
 
 sub _all_tags {
-  my $tree = shift;
+  my ($tree, $seen) = @_;
 
   my @tags;
   my @queue = @$tree[($tree->[0] eq 'root' ? 1 : 4) .. $#$tree];
   while (my $current = shift @queue) {
-    next unless $current->[0] eq 'tag';
+    next if $current->[0] ne 'tag' || $seen && $seen->{$current}++;
     push @tags, $current;
     unshift @queue, @$current[4 .. $#$current];
   }
@@ -183,15 +184,91 @@ sub _evaluate_one {
     # every parent needs to be expanded, otherwise "p ~ p" would be quadratic
     my (%seen, @new);
     for my $node ($combinator eq '~' ? _earliest(\@candidates) : @candidates) {
-      for my $cand (_step_forward($combinator, $node)) {
-        next if $seen{$cand}++;
-        push @new, $cand if _selector($next, $cand, $tree, $scope);
-      }
+      push @new, grep { _selector($next, $_, $tree, $scope) } _step_forward($combinator, $node, \%seen);
     }
     @candidates = @new;
   }
 
   return @candidates;
+}
+
+sub _filter {
+  my ($self, $nodes) = (shift, shift);
+  return $nodes unless @$nodes;
+
+  local $CACHE = {};
+  my ($group, $root) = (_compile(@_), _root($nodes->[0]));
+  return [grep { $_->[0] eq 'tag' && _match($group, $_, $_, $root) } @$nodes];
+}
+
+sub _has {
+  my ($group, $current, $tree, $scope) = @_;
+
+  # Selectors can start with ":scope", but if it is used anywhere else the whole tree has to be searched
+  my $scoped = $CACHE->{"$group:scoped"} //= grep { _is_scoped($_) && !_is_relative($_) } @$group;
+  return _select(1, $current, $group) if $scoped;
+
+  # Relative selectors continue after ":scope"
+  my $start = $CACHE->{"$group:start"} //= [map { _is_relative($_) ? 2 : 0 } @$group];
+  _has_one($group->[$_], $current, $tree, $scope, $start->[$_]) and return 1 for 0 .. $#$group;
+  return undef;
+}
+
+sub _has_match {
+  my ($selector, $current, $tree, $scope, $i) = @_;
+  no warnings 'recursion';
+  return _selector($selector->[$i], $current, $tree, $scope)
+    && ($i == $#$selector || _has_one($selector, $current, $tree, $scope, $i + 2));
+}
+
+sub _has_one {
+  my ($selector, $current, $tree, $scope, $i) = @_;
+
+  # Propagate forward through combinators until every compound has matched at least one node
+  return undef unless ref $selector->[$i];
+  my $combinator = $i ? $selector->[$i - 1] : ' ';
+
+  # " " (descendants)
+  if ($combinator eq ' ') {
+    my $cache = $CACHE->{"$selector:$i:has"} //= {};
+    return $cache->{$current} if defined $cache->{$current};
+
+    no warnings 'recursion';
+    for my $node (@$current[($current->[0] eq 'root' ? 1 : 4) .. $#$current]) {
+      next unless $node->[0] eq 'tag';
+      return $cache->{$current} = 1
+        if _has_match($selector, $node, $tree, $scope, $i) || _has_one($selector, $node, $tree, $scope, $i);
+    }
+    return $cache->{$current} = 0;
+  }
+
+  # ">" (children only)
+  if ($combinator eq '>') {
+    _has_match($selector, $_, $tree, $scope, $i) and return 1 for _step_forward('>', $current);
+    return undef;
+  }
+
+  # "+" (immediately following)
+  return undef if $current->[0] eq 'root';
+  my ($siblings, $index) = _position($current);
+  return $index < $#$siblings && _has_match($selector, $siblings->[$index + 1], $tree, $scope, $i)
+    if $combinator eq '+';
+
+  # "~" (following siblings, only the last match matters)
+  my $last = $CACHE->{"$selector:$i:has:$siblings"} //= {next => $#$siblings};
+  while (!defined $last->{match} && $last->{next} > $index) {
+    my $next = $last->{next}--;
+    $last->{match} = $next if _has_match($selector, $siblings->[$next], $tree, $scope, $i);
+  }
+  return defined $last->{match} && $last->{match} > $index;
+}
+
+sub _is_relative {
+  my ($first, @rest) = @{shift()};
+
+  # Selector that starts with ":scope", but does not use it anywhere else
+  return undef unless @rest && ref $first && @$first == 1 && $first->[0][0] eq 'pc' && $first->[0][1] eq 'scope';
+  return !_is_scoped(\@rest);
 }
 
 sub _is_scoped {
@@ -202,8 +279,8 @@ sub _is_scoped {
     # Selector with ":scope"
     return 1 if $pc->[1] eq 'scope';
 
-    # Argument of functional pseudo-class with ":scope"
-    return 1 if ($pc->[1] eq 'has' || $pc->[1] eq 'is' || $pc->[1] eq 'not') && grep { _is_scoped($_) } @{$pc->[2]};
+    # Argument of functional pseudo-class with ":scope" (":has" has its own scope)
+    return 1 if ($pc->[1] eq 'is' || $pc->[1] eq 'not') && grep { _is_scoped($_) } @{$pc->[2]};
   }
 
   return undef;
@@ -216,31 +293,55 @@ sub _match {
 }
 
 sub _match_one {
-  my ($selector, $current, $tree, $scope) = @_;
+  my ($selector, $current, $tree, $scope, $i) = @_;
 
   # Match the rightmost compound, then propagate backward through combinators
-  my @parts    = reverse @$selector;
-  my $compound = shift @parts;
-  return undef unless ref $compound && _selector($compound, $current, $tree, $scope);
+  $i //= $#$selector;
+  return undef unless ref $selector->[$i] && _selector($selector->[$i], $current, $tree, $scope);
+  return 1     if $i == 0;
+  return undef if $current->[0] eq 'root';
+  my $combinator = $selector->[$i - 1];
+  $i -= 2;
 
-  my @candidates = ($current);
-  while (@parts) {
-    my $combinator = shift @parts;
-    my $next       = shift @parts;
-    return undef unless ref $next;
+  # ">" (parent only)
+  return $current->[3] && _match_parent($selector, $current->[3], $tree, $scope, $i) if $combinator eq '>';
 
-    my (%seen, @new);
-    for my $node (@candidates) {
-      for my $cand (_step_back($combinator, $node, $scope)) {
-        next if $seen{$cand}++;
-        push @new, $cand if _selector($next, $cand, $tree, $scope);
-      }
+  # " " (ancestors, the result is the same for all nodes on the way up to the closest match)
+  if ($combinator eq ' ') {
+    my $cache = $CACHE->{"$selector:$i:$scope"} //= {};
+    return $cache->{$current} if defined $cache->{$current};
+
+    my ($result, @nodes);
+    until (defined $result) {
+      push @nodes, $current;
+      my $parent = $current->[0] eq 'root' ? undef : $current->[3];
+      if    (!$parent)                                             { $result = 0 }
+      elsif (_match_parent($selector, $parent, $tree, $scope, $i)) { $result = 1 }
+      else                                                         { $result = $cache->{$current = $parent} }
     }
-    return undef unless @new;
-    @candidates = @new;
+    @$cache{@nodes} = ($result) x @nodes;
+    return $result;
   }
 
-  return 1;
+  # "+" (immediately preceding)
+  my ($siblings, $index) = _position($current);
+  return $index && _match_one($selector, $siblings->[$index - 1], $tree, $scope, $i) if $combinator eq '+';
+
+  # "~" (preceding siblings, only the first match matters)
+  my $first = $CACHE->{"$selector:$i:$scope:$siblings"} //= {next => 0};
+  while (!defined $first->{match} && $first->{next} < $index) {
+    my $next = $first->{next}++;
+    $first->{match} = $next if _match_one($selector, $siblings->[$next], $tree, $scope, $i);
+  }
+  return defined $first->{match} && $first->{match} < $index;
+}
+
+sub _match_parent {
+  my ($selector, $current, $tree, $scope, $i) = @_;
+
+  # Only once for all children
+  my $cache = $CACHE->{"$selector:$i:$scope:parent"} //= {};
+  return $cache->{$current} //= _match_one($selector, $current, $tree, $scope, $i) ? 1 : 0;
 }
 
 sub _name {qr/(?:^|:)\Q@{[_unescape(shift)]}\E$/}
@@ -277,7 +378,7 @@ sub _pc {
   return !!_match($args, $current, $current, $scope) if $class eq 'is';
 
   # ":has"
-  return !!_select(1, $current, $args) if $class eq 'has';
+  return !!_has($args, $current, $tree, $scope) if $class eq 'has';
 
   # ":empty"
   return !grep { !($_->[0] eq 'comment' || $_->[0] eq 'pi') } @$current[4 .. $#$current] if $class eq 'empty';
@@ -322,13 +423,18 @@ sub _position {
 
   # Generated tags have no parent
   return ([$current], 0) unless my $parent = $current->[3];
-  my $group = $SIBLINGS->{"$parent:" . ($type // '')} //= do {
-    my @siblings = grep { $_->[0] eq 'tag' } @$parent[($parent->[0] eq 'root' ? 1 : 4) .. $#$parent];
-    @siblings = grep { $type eq $_->[1] } @siblings if defined $type;
-    my %index;
-    @index{@siblings} = (0 .. $#siblings);
-    [\@siblings, \%index];
+
+  # Siblings are grouped by type in one pass, so many different types do not have to be collected one by one
+  my $groups = $CACHE->{$parent . (defined $type ? ':type' : '')} //= do {
+    my %groups;
+    for my $tag (grep { $_->[0] eq 'tag' } @$parent[($parent->[0] eq 'root' ? 1 : 4) .. $#$parent]) {
+      my $group = $groups{defined $type ? $tag->[1] : ''} //= [[], {}];
+      push @{$group->[0]}, $tag;
+      $group->[1]{$tag} = $#{$group->[0]};
+    }
+    \%groups;
   };
+  my $group = $groups->{$type // ''};
 
   return ($group->[0], $group->[1]{$current});
 }
@@ -341,11 +447,19 @@ sub _root {
 
 sub _select {
   my ($one, $scope, $group) = @_;
-  local $SIBLINGS = $SIBLINGS // {};
+  local $CACHE = $CACHE // {};
 
-  # Scoped selectors require the whole tree to be searched
+  # Scoped selectors require the whole tree to be searched, unless they are relative to the scope
   my $tree = $scope;
-  ($group, $tree) = (_absolutize($group), _root($scope)) if grep { _is_scoped($_) } @$group;
+  if (grep { _is_scoped($_) } @$group) {
+    $group = _absolutize($group);
+    if (grep { !_is_relative($_) } @$group) {
+      $tree = _root($scope);
+    }
+    elsif ($scope->[0] eq 'tag' && grep { $_->[1] =~ /^[+~]$/ } @$group) {
+      $tree = $scope->[3] // $scope;
+    }
+  }
 
   # Without combinators the first match in document order can be returned right away
   if ($one && !grep { @$_ != 1 || !ref $_->[0] } @$group) {
@@ -399,30 +513,11 @@ sub _selector {
   return 1;
 }
 
-sub _step_back {
-  my ($combinator, $node, $scope) = @_;
-
-  # " " (ancestors) and ">" (parent only)
-  if ($combinator eq ' ' || $combinator eq '>') {
-    my @ancestors;
-    while ($node ne $scope && $node->[0] ne 'root' && ($node = $node->[3])) {
-      push @ancestors, $node;
-      last if $combinator eq '>' || $node eq $scope;
-    }
-    return @ancestors;
-  }
-
-  # "~" (preceding siblings) and "+" (immediately preceding)
-  return () if $node->[0] eq 'root';
-  my ($siblings, $index) = _position($node);
-  return $combinator eq '+' ? ($index ? $siblings->[$index - 1] : ()) : @$siblings[0 .. $index - 1];
-}
-
 sub _step_forward {
-  my ($combinator, $node) = @_;
+  my ($combinator, $node, $seen) = @_;
 
-  # " " (descendants)
-  return @{_all_tags($node)} if $combinator eq ' ';
+  # " " (descendants, only once for nested nodes)
+  return @{_all_tags($node, $seen)} if $combinator eq ' ';
 
   # ">" (children only)
   return grep { $_->[0] eq 'tag' } @$node[($node->[0] eq 'root' ? 1 : 4) .. $#$node] if $combinator eq '>';
@@ -454,7 +549,7 @@ sub _value {
   $value = ($insensitive ? '(?i)' : '') . quotemeta _unescape($value);
 
   # "~=" (word)
-  return qr/(?:^|\s+)$value(?:\s+|$)/ if $op eq '~';
+  return qr/(?:^|\s)$value(?:\s|$)/ if $op eq '~';
 
   # "|=" (hyphen-separated)
   return qr/^$value(?:-|$)/ if $op eq '|';

@@ -7,9 +7,9 @@ sub run {
   my $self = shift;
 
   $self->app->server($self);
-  my $tx  = $self->build_tx;
+  my $tx = $self->build_tx;
+  $self->_remote_address($tx->local_port($ENV{SERVER_PORT}), $ENV{REMOTE_ADDR});
   my $req = $tx->req->parse(\%ENV);
-  $tx->local_port($ENV{SERVER_PORT})->remote_address($ENV{REMOTE_ADDR});
 
   # Request body (may block if we try to read too much)
   binmode STDIN;

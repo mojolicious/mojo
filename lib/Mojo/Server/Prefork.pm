@@ -2,6 +2,7 @@ package Mojo::Server::Prefork;
 use Mojo::Base 'Mojo::Server::Daemon';
 
 use Config;
+use Fcntl                 qw(O_CREAT O_EXCL O_WRONLY);
 use File::Spec::Functions qw(tmpdir);
 use Mojo::File            qw(path);
 use Mojo::Util            qw(steady_time);
@@ -38,8 +39,9 @@ sub ensure_pid_file {
   # Check if PID file already exists
   return if -e (my $file = path($self->pid_file));
 
-  # Create PID file
-  if (my $err = eval { $file->spew("$pid\n")->chmod(0644) } ? undef : $@) {
+  # Create PID file (without following symbolic links)
+  my $flags = O_CREAT | O_EXCL | O_WRONLY;
+  if (my $err = eval { $file->open($flags)->syswrite("$pid\n") // die $!; $file->chmod(0644) } ? undef : $@) {
     $self->app->log->error(qq{Can't create process id file "$file": $err})
       and die qq{Can't create process id file "$file": $err};
   }

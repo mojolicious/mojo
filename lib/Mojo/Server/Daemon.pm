@@ -82,7 +82,7 @@ sub _build_tx {
   unless ($handle->isa('IO::Socket::UNIX')) {
     my $addr = $c->{addr} //= [$handle->sockhost, $handle->sockport, $handle->peerhost, $handle->peerport];
     $tx->local_address($addr->[0])->local_port($addr->[1]);
-    $tx->remote_address($addr->[2])->remote_port($addr->[3]);
+    $self->_remote_address($tx, $addr->[2])->remote_port($addr->[3]);
   }
   $tx->req->url->base->scheme('https') if $c->{tls};
 
@@ -91,11 +91,15 @@ sub _build_tx {
     request => sub {
       my $tx = shift;
 
-      my $req = $tx->req;
-      if (my $error = $req->error) { $self->_trace($id, $error->{message}) }
+      my $req   = $tx->req;
+      my $error = $req->error;
+      $self->_trace($id, $error->{message}) if $error;
+
+      # Bad request (the application only gets to see requests with errors if all of their headers could be parsed)
+      if ($req->{bad}) { $tx->res->code(400) and $tx->resume }
 
       # WebSocket
-      if ($req->is_handshake) {
+      elsif ($req->is_handshake) {
         my $ws = $self->{connections}{$id}{next} = Mojo::Transaction::WebSocket->new(handshake => $tx);
         $self->emit(request => server_handshake $ws);
       }
@@ -123,6 +127,14 @@ sub _close {
   delete $self->{connections}{$id};
 }
 
+sub _drain {
+  my ($self, $id) = @_;
+  my $c = $self->{connections}{$id};
+  delete $c->{draining};
+  return unless my $tx = $c->{tx};
+  $tx->is_finished ? $self->_finish($id) : $self->_write($id);
+}
+
 sub _trace { $_[0]->app->log->trace($_[2]) if $_[0]{connections}{$_[1]}{tx} }
 
 sub _finish {
@@ -145,7 +157,7 @@ sub _finish {
       weaken $self;
       $ws->on(resume => sub { $self && $self->_write($id) });
       $self->_write($id);
-      return $ws->server_read($tx->req->content->leftovers);
+      return $self->_read($id, $tx->req->content->leftovers);
     }
 
     # Failed upgrade
@@ -226,15 +238,29 @@ sub _read {
   warn term_escape "-- Server <<< Client (@{[_url($tx)]})\n$chunk\n" if DEBUG;
   $tx->server_read($chunk);
 
-  # Stop reading until the client catches up
+  # Stop reading until the client catches up, or there are no more pending WebSocket messages
   return unless my $stream = $self->ioloop->stream($id);
-  $stream->stop and $stream->once(drain => sub { shift->start }) unless $stream->can_write;
+  my $writable = $stream->can_write;
+  return if $c->{paused} || ($writable && !$tx->{pending});
+  my $stopped = $stream->stop;
+  $c->{paused} = 1;
+  weaken $self;
+  my $cb = sub { $self && $self->_resume($id, $stopped) };
+  $writable ? $self->ioloop->timer(0 => $cb) : $stream->once(drain => $cb);
 }
 
 sub _remove {
   my ($self, $id) = @_;
   $self->ioloop->remove($id);
   $self->_close($id);
+}
+
+sub _resume {
+  my ($self, $id, $stopped) = @_;
+  return unless my $c = $self->{connections}{$id};
+  delete $c->{paused};
+  $self->ioloop->stream($id)->start if $stopped;
+  $self->_read($id, '')             if $c->{tx} && $c->{tx}{pending};
 }
 
 sub _url { shift->req->url->to_abs }
@@ -248,10 +274,13 @@ sub _write {
   local $c->{writing} = 1;
   my $chunk = $tx->server_write;
   warn term_escape "-- Server >>> Client (@{[_url($tx)]})\n$chunk\n" if DEBUG;
-  my $next = $tx->is_finished ? '_finish' : length $chunk ? '_write' : undef;
-  return $self->ioloop->stream($id)->write($chunk) unless $next;
+
+  # One drain callback at a time is enough
+  my $stream = $self->ioloop->stream($id);
+  return $stream->write($chunk) if $c->{draining} || (!$tx->is_finished && !length $chunk);
+  $c->{draining} = 1;
   weaken $self;
-  $self->ioloop->stream($id)->write($chunk => sub { $self && $self->$next($id) });
+  $stream->write($chunk => sub { $self && $self->_drain($id) });
 }
 
 1;
@@ -394,7 +423,7 @@ variable or C<http://*:3000> (shortcut for C<http://0.0.0.0:3000>).
 
   # Or even a custom certificate authority
   $daemon->listen(
-    ['https://*:3000?cert=/x/server.crt&key=/y/server.key&ca=/z/ca.crt']);
+    ['https://*:3000?cert=/x/server.crt&key=/y/server.key&ca=/z/ca.crt&verify=0x03']);
 
 These parameters are currently available:
 
@@ -404,7 +433,8 @@ These parameters are currently available:
 
   ca=/etc/tls/ca.crt
 
-Path to TLS certificate authority file used to verify the peer certificate.
+Path to TLS certificate authority file used to verify the peer certificate. Note that clients are only asked for a
+certificate if C<verify> is set as well, and only C<verify=0x03> rejects clients without a certificate.
 
 =item cert
 

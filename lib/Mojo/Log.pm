@@ -102,8 +102,11 @@ sub _default {
   my ($s, $m, $h, $day, $month, $year) = localtime $time;
   $time = sprintf '%04d-%02d-%02d %02d:%02d:%08.5f', $year + 1900, $month + 1, $day, $h, $m,
     "$s." . ((split /\./, $time)[1] // 0);
-  return "[$time] [$$] [$level] " . join(' ', @_) . "\n";
+  return "[$time] [$$] [$level] " . _escape(join(' ', @_)) . "\n";
 }
+
+# Line breaks and tabs are allowed for stack traces
+sub _escape { $_[0] =~ s/([\x00-\x08\x0b-\x1f\x7f-\x9f])/sprintf '\\x%02x', ord $1/ger }
 
 sub _log {
   my ($self, $level) = (shift, pop);
@@ -126,7 +129,7 @@ sub _message {
 sub _short {
   my ($time, $level) = (shift, shift);
   my ($magic, $short) = ("<$MAGIC{$level}>", substr($level, 0, 1));
-  return "${magic}[$$] [$short] " . join(' ', @_) . "\n";
+  return "${magic}[$$] [$short] " . _escape(join(' ', @_)) . "\n";
 }
 
 package Mojo::Log::_Capture;

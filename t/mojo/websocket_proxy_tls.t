@@ -130,16 +130,18 @@ subtest 'Non-blocking proxy request' => sub {
 };
 
 subtest 'Non-blocking kept alive proxy request' => sub {
-  my ($kept_alive, $result);
+  my ($auth, $kept_alive, $result);
   $ua->get(
     "https://127.0.0.1:$port/proxy" => sub {
       my ($ua, $tx) = @_;
+      $auth       = $tx->req->headers->proxy_authorization;
       $kept_alive = $tx->kept_alive;
       $result     = $tx->res->body;
       Mojo::IOLoop->stop;
     }
   );
   Mojo::IOLoop->start;
+  ok !$auth, 'no "Proxy-Authorization" header';
   is $result, "https://127.0.0.1:$port/proxy", 'right content';
   ok $kept_alive, 'connection was kept alive';
 };

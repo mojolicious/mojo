@@ -54,6 +54,8 @@ subtest 'Detect special cases' => sub {
   is_deeply $t->detect('text/html;q=0.9'),                     ['htm', 'html'], 'right formats';
   is_deeply $t->detect('TEXT/HTML;Q=0.9'),                     ['htm', 'html'], 'right formats';
   is_deeply $t->detect('text/event-stream, application/json'), ['json', 'sse'], 'right formats';
+  is_deeply $t->detect("text/css\t,\timage/png\t;\tq=0.1\t"),  ['css', 'png'],  'right formats';
+  is_deeply $t->detect('text/css image/png'),                  [],              'no formats';
 };
 
 subtest 'Alternatives' => sub {

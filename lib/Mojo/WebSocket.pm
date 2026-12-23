@@ -3,7 +3,7 @@ use Mojo::Base -strict;
 
 use Config;
 use Exporter   qw(import);
-use Mojo::Util qw(b64_encode dumper sha1_bytes xor_encode);
+use Mojo::Util qw(b64_encode dumper sha1_bytes split_header xor_encode);
 
 use constant DEBUG => $ENV{MOJO_WEBSOCKET_DEBUG} || 0;
 
@@ -65,9 +65,14 @@ sub build_frame {
 sub challenge {
   my $tx = shift;
 
-  # "permessage-deflate" extension
+  # Extensions that have not been requested are not allowed (RFC 6455)
   my $headers = $tx->res->headers;
-  $tx->compressed(1) if ($headers->sec_websocket_extensions // '') =~ /permessage-deflate/;
+  my %offers  = map { $_->[0] => 1 } @{split_header $tx->req->headers->sec_websocket_extensions // ''};
+  my @names   = map { $_->[0] } @{split_header $headers->sec_websocket_extensions // ''};
+  return undef if grep { !$offers{$_} } @names;
+
+  # "permessage-deflate" extension
+  $tx->compressed(1) if grep { $_ eq 'permessage-deflate' } @names;
 
   return _challenge($tx->req->headers->sec_websocket_key) eq $headers->sec_websocket_accept;
 }

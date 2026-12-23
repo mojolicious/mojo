@@ -248,6 +248,9 @@ sub _proxy_start_p {
   my ($c, $source_tx) = @_;
   my $tx = $c->render_later->tx;
 
+  # Cookies belong to the client and not the application
+  $source_tx->req->with_jar(0);
+
   my $promise = Mojo::Promise->new;
   $source_tx->res->content->auto_upgrade(0)->auto_decompress(0)->once(
     body => sub {
@@ -258,16 +261,18 @@ sub _proxy_start_p {
       my $content    = $res->content;
       $res->code($source_res->code)->message($source_res->message);
       my $headers = $source_res->headers->clone->dehop;
+      $headers->remove('Content-Length') if $source_content->is_chunked;
       $content->headers($headers);
       $promise->resolve;
 
       my $source_stream = Mojo::IOLoop->stream($source_tx->connection);
-      return unless my $stream = Mojo::IOLoop->stream($tx->connection);
+      return $source_stream->close unless my $stream = Mojo::IOLoop->stream($tx->connection);
 
       my $write = $source_content->is_chunked ? 'write_chunk' : 'write';
       $source_content->unsubscribe('read')->on(
         read => sub {
           my $data = pop;
+          return if $tx->is_finished;
           $content->$write(length $data ? $data : ()) and $tx->resume;
 
           # Throttle transparently when backpressure rises
@@ -277,10 +282,31 @@ sub _proxy_start_p {
         }
       );
 
-      $source_res->once(finish => sub { $content->$write('') and $tx->resume });
+      $source_res->once(
+        finish => sub {
+          my $source_res = shift;
+          $source_stream->start;
+          return if $tx->is_finished;
+
+          # Incomplete responses should not look complete
+          if   ($source_res->error) { $stream->close_gracefully }
+          else                      { $content->$write('') and $tx->resume }
+        }
+      );
     }
   );
   weaken $source_tx;
+
+  # Client is gone or does not expect any more content
+  $tx->once(
+    finish => sub {
+      return if !$source_tx || $source_tx->is_finished;
+      $promise->resolve;
+      my $source_stream = Mojo::IOLoop->stream($source_tx->connection // '');
+      $source_stream->close if $source_stream;
+    }
+  );
+
   $source_tx->once(finish => sub { $promise->reject(_tx_error(@_)) });
 
   $c->ua->start_p($source_tx)->catch(sub { });
@@ -638,7 +664,8 @@ L<Mojo::UserAgent/"post"> and returns a L<Mojo::Promise> object.
   my $promise = $c->proxy->start_p(Mojo::Transaction::HTTP->new);
 
 Perform non-blocking request for a custom L<Mojo::Transaction::HTTP> object and forward response as efficiently as
-possible, returns a L<Mojo::Promise> object.
+possible, returns a L<Mojo::Promise> object. Note that proxied requests do not use the cookie jar of the user agent, so
+cookies have to be forwarded explicitly.
 
   # Forward with exception handling
   my $tx = $c->ua->build_tx(GET => 'http://mojolicious.org');

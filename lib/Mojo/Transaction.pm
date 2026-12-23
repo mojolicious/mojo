@@ -36,8 +36,8 @@ sub remote_address {
   return $self->original_remote_address(@_) if @_;
   return $self->original_remote_address unless $self->req->reverse_proxy;
 
-  # Reverse proxy
-  my @addrs   = split /\s*,\s*/, ($self->req->headers->header('X-Forwarded-For') // '');
+  # Reverse proxy (only try to match whitespace from where it starts, or it takes quadratic time)
+  my @addrs   = split /(?:(?<!\s)\s+)?+,\s*/, ($self->req->headers->header('X-Forwarded-For') // '');
   my $trusted = $self->req->trusted_proxies;
   return @addrs ? $addrs[-1] : $self->original_remote_address unless @$trusted;
 

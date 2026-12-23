@@ -436,7 +436,8 @@ Continue dispatch chain from an intermediate destination with L<Mojolicious::Rou
   $c        = $c->cookie(foo => 'bar', {path => '/'});
 
 Access request cookie values and create new response cookies. If there are multiple values sharing the same name, and
-you want to access more than just the last one, you can use L</"every_cookie">.
+you want to access more than just the last one, you can use L</"every_cookie">. Note that values may not contain
+semicolons.
 
   # Create response cookie with domain and expiration date
   $c->cookie(user => 'sri', {domain => 'example.com', expires => time + 60});
@@ -780,7 +781,7 @@ Base64 encoded in HMAC-SHA256 signed cookies, to prevent tampering. Note that co
 Access signed request cookie values and create new signed response cookies. If there are multiple values sharing the
 same name, and you want to access more than just the last one, you can use L</"every_signed_cookie">. Cookies are
 cryptographically signed with HMAC-SHA256, to prevent tampering, and the ones failing signature verification will be
-automatically discarded.
+automatically discarded. Note that values may not contain semicolons.
 
 =head2 stash
 
@@ -833,6 +834,9 @@ Generate a portable L<Mojo::URL> object with base for a path, URL or route.
 
   # "https://127.0.0.1:443/index.html" if application was started with Morbo
   $c->url_for('/index.html')->to_abs->scheme('https')->port(443);
+
+  # Absolute URL with a fixed host, instead of the one from the request
+  $c->url_for('/index.html')->to_abs(Mojo::URL->new('https://example.com'));
 
   # "/index.html?foo=bar" if application is deployed under "/"
   $c->url_for('/index.html')->query(foo => 'bar');

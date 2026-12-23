@@ -405,6 +405,14 @@ subtest 'Errors' => sub {
   like $@, qr/JSON: Unexpected data at line 3, offset 8 at.*json\.t/, 'right error';
 };
 
+subtest 'Long strings' => sub {
+  my $chars = 'a' x 1500 . '\\n' x 1500 . 'b\\u2665' x 1500;
+  is_deeply decode_json(qq{["$chars"]}), ['a' x 1500 . "\n" x 1500 . 'b♥' x 1500], 'right structure';
+  eval { decode_json(qq{["$chars\\x"]}) };
+  like $@, qr/Malformed JSON: Unexpected character or invalid escape while parsing string at line 1, offset 15002/,
+    'right error';
+};
+
 subtest 'Maximum nesting level' => sub {
   ok decode_json('[' x 512 . ']' x 512), 'decode deeply nested array';
   eval { decode_json('[' x 513 . ']' x 513) };

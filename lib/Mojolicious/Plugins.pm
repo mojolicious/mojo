@@ -20,7 +20,7 @@ sub emit_chain {
 
 sub emit_hook {
   my $self = shift;
-  for my $cb (@{$self->subscribers(shift)}) { $cb->(@_) }
+  for my $cb (my @cbs = @{$self->subscribers(shift)}) { $cb->(@_) }
   return $self;
 }
 

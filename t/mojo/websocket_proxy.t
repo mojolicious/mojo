@@ -24,6 +24,8 @@ get '/' => sub {
   $c->render(text => "Hello World! $rel $abs");
 };
 
+websocket '/slow' => sub { shift->render_later };
+
 get '/proxy' => sub {
   my $c = shift;
   $c->render(text => $c->req->url);
@@ -147,6 +149,17 @@ subtest 'Proxy Websocket requests' => sub {
     ok !$leak, 'connection has been removed';
     is $err->{message}, 'Proxy connection failed', 'right message';
   };
+};
+
+subtest 'Request timeout after CONNECT' => sub {
+  my $ua = Mojo::UserAgent->new(request_timeout => 0.5);
+  $ua->proxy->http("http://127.0.0.1:$proxy");
+  my $err;
+  my $timer = Mojo::IOLoop->timer(5 => sub { Mojo::IOLoop->stop });
+  $ua->websocket("ws://127.0.0.1:$port/slow" => sub { $err = pop->res->error; Mojo::IOLoop->stop });
+  Mojo::IOLoop->start;
+  Mojo::IOLoop->remove($timer);
+  is $err->{message}, 'Request timeout', 'right error';
 };
 
 done_testing();

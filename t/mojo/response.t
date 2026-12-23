@@ -474,6 +474,27 @@ subtest 'Parse HTTP 1.1 gzip compressed response (decompressed content exceeding
   is $res->error->{message}, 'Maximum message size exceeded', 'right error';
 };
 
+subtest 'Parse HTTP 1.1 gzip compressed response (decompression stops at limit)' => sub {
+  my $compressed = gzip 'a' x 10000000;
+  my $head = "HTTP/1.1 200 OK\x0d\x0aContent-Encoding: gzip\x0d\x0aContent-Length: @{[length $compressed]}\x0d\x0a";
+
+  subtest 'Message size' => sub {
+    my $res = Mojo::Message::Response->new->max_message_size(500000);
+    $res->parse("$head\x0d\x0a$compressed");
+    ok $res->is_limit_exceeded, 'limit is exceeded';
+    is $res->error->{message}, 'Maximum message size exceeded', 'right error';
+    ok length($res->body) < 1000000, 'only partially decompressed';
+  };
+
+  subtest 'Buffer size' => sub {
+    my $res = Mojo::Message::Response->new;
+    $res->content->on(sse => sub { });
+    $res->parse("${head}Content-Type: text/event-stream\x0d\x0a\x0d\x0a$compressed");
+    ok $res->is_limit_exceeded, 'limit is exceeded';
+    is $res->error->{message}, 'Maximum buffer size exceeded', 'right error';
+  };
+};
+
 subtest 'Parse HTTP 1.1 chunked response' => sub {
   my $res = Mojo::Message::Response->new;
   $res->parse("HTTP/1.1 500 Internal Server Error\x0d\x0a");
@@ -529,6 +550,24 @@ subtest 'Parse HTTP 1.1 multipart response' => sub {
   my $file = $dir->child('multipart.html');
   eval { $res->save_to($file) };
   like $@, qr/^Multipart content cannot be saved to files/, 'right error';
+};
+
+subtest 'Parse HTTP 1.1 chunked response with leftovers (in multiple small chunks)' => sub {
+  my $res = Mojo::Message::Response->new;
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Transfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  $res->parse("4\x0d\x0a");
+  ok !$res->content->relaxed, 'content is not relaxed';
+  $res->parse("abcd\x0d\x0a");
+  $res->parse("0\x0d\x0a");
+  ok !$res->is_finished, 'response is not finished';
+  $res->parse("\x0d\x0a");
+  ok $res->is_finished, 'response is finished';
+  $res->parse("HTTP/1.1 204 No Content\x0d\x0a\x0d\x0a");
+  is $res->code,                    200,                                       'right status';
+  is $res->headers->content_length, 4,                                         'right "Content-Length" value';
+  is $res->body,                    'abcd',                                    'right content';
+  is $res->content->leftovers,      "HTTP/1.1 204 No Content\x0d\x0a\x0d\x0a", 'right leftovers';
 };
 
 subtest 'Parse HTTP 1.1 chunked multipart response with leftovers (at once)' => sub {
@@ -675,6 +714,20 @@ subtest 'Parse HTTP 1.1 gzip compressed response' => sub {
   is $res->body,                      $uncompressed,         'right content';
 };
 
+subtest 'Parse HTTP 1.1 gzip compressed response (compressed content smaller than "Content-Length")' => sub {
+  my $res        = Mojo::Message::Response->new;
+  my $compressed = gzip 'abc';
+  $res->parse("HTTP/1.1 200 OK\x0d\x0a");
+  $res->parse("Content-Length: @{[length($compressed) + 2]}\x0d\x0a");
+  $res->parse("Content-Encoding: gzip\x0d\x0a\x0d\x0a");
+  $res->parse($compressed);
+  ok !$res->is_finished, 'response is not finished';
+  $res->parse('a');
+  ok !$res->is_finished, 'response is not finished';
+  $res->parse('b');
+  ok $res->is_finished, 'response is finished';
+};
+
 subtest 'Parse HTTP 1.1 chunked gzip compressed response' => sub {
   my $uncompressed = 'abc' x 1000;
   my $compressed   = undef;
@@ -758,6 +811,17 @@ subtest 'Parse HTTP 1.1 chunked SSE response' => sub {
   is $res->body, '', 'no content';
 };
 
+subtest 'Parse HTTP 1.1 SSE response (one byte at a time)' => sub {
+  for my $newline ("\x0a", "\x0d\x0a") {
+    my $res = Mojo::Message::Response->new;
+    my @events;
+    $res->content->on(sse => sub { push @events, $_[1] });
+    $res->parse("HTTP/1.1 200 OK\x0d\x0aContent-Type: text/event-stream\x0d\x0a\x0d\x0a");
+    $res->parse($_) for split //, join $newline, 'data: One', '', 'data: Two', 'data: Three', '', '';
+    is_deeply [map { $_ && $_->{text} } @events], [undef, 'One', "Two\nThree"], 'right events';
+  }
+};
+
 subtest 'Parse HTTP 1.1 gzip compressed SSE response' => sub {
   my $compressed = gzip "data: One\x0a\x0adata: Two\x0a\x0a";
   my $res        = Mojo::Message::Response->new;
@@ -773,6 +837,37 @@ subtest 'Parse HTTP 1.1 gzip compressed SSE response' => sub {
   ok !$res->error,      'no error';
   is_deeply [map { $_ && $_->{text} } @events], [undef, 'One', 'Two'], 'right events';
   is $res->body, '', 'no content';
+};
+
+subtest 'Parse HTTP 1.1 gzip compressed SSE response (many events)' => sub {
+  my $compressed = gzip "data: One\x0a\x0a" x 50000;
+  my $head = "HTTP/1.1 200 OK\x0d\x0aContent-Type: text/event-stream\x0d\x0aContent-Encoding: gzip\x0d\x0a\x0d\x0a";
+
+  subtest 'One read' => sub {
+    my $res    = Mojo::Message::Response->new;
+    my $events = 0;
+    $res->content->on(sse => sub { $events++ });
+    $res->parse("$head$compressed");
+    is $res->error, undef, 'no error';
+    is $events,     50001, 'right number of events';
+  };
+
+  subtest 'Multiple reads' => sub {
+    my $res    = Mojo::Message::Response->new;
+    my $events = 0;
+    $res->content->on(sse => sub { $events++ });
+    $res->parse($head);
+    $res->parse($_) for unpack '(a500)*', $compressed;
+    is $res->error, undef, 'no error';
+    is $events,     50001, 'right number of events';
+  };
+
+  subtest 'No subscribers' => sub {
+    my $res = Mojo::Message::Response->new;
+    $res->parse("$head$compressed");
+    is $res->error,                undef,  'no error';
+    is $res->content->asset->size, 550000, 'right size';
+  };
 };
 
 subtest 'Parse HTTP 1.1 chunked gzip compressed SSE response' => sub {

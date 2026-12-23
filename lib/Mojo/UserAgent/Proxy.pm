@@ -7,13 +7,18 @@ has [qw(http https not)];
 
 sub detect {
   my $self = shift;
-  $self->http($ENV{HTTP_PROXY}   || $ENV{http_proxy});
+
+  # "HTTP_PROXY" can be controlled by clients in CGI environments (httpoxy), and Windows ignores the case
+  if ($ENV{GATEWAY_INTERFACE}) { $self->http($^O eq 'MSWin32' ? undef : $ENV{http_proxy}) }
+  else                         { $self->http($ENV{HTTP_PROXY} || $ENV{http_proxy}) }
   $self->https($ENV{HTTPS_PROXY} || $ENV{https_proxy});
   return $self->not([split /,/, $ENV{NO_PROXY} || $ENV{no_proxy} || '']);
 }
 
 sub is_needed {
-  !grep { $_[1] =~ /\Q$_\E$/ } @{$_[0]->not // []};
+  my ($self, $host) = @_;
+  $host = lc '.' . ($host // '');
+  return !grep { substr($host, -length) eq $_ } map { lc(/^\./ ? $_ : ".$_") } @{$self->not // []};
 }
 
 sub prepare {

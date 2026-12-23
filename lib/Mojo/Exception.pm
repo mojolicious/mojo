@@ -46,17 +46,17 @@ sub inspect {
 
   return $self if @{$self->line};
 
-  # Extract file and line from message
+  # Extract file and line from message (lines without a match are skipped after the first attempt)
   my @files;
   my $msg = $self->message;
-  unshift @files, [$1, $2] while $msg =~ /at\s+(.+?)\s+line\s+(\d+)/g;
+  unshift @files, [$1, $2] while $msg =~ /at (?:(.+?) line (\d+)|.*(*SKIP)(*FAIL))/g;
 
   # Extract file and line from stack trace
   if (my $zero = $self->frames->[0]) { push @files, [$zero->[1], $zero->[2]] }
 
-  # Search for context in files
+  # Search for context in files (messages can contain user input, so avoid devices, pipes, procfs and very large files)
   for my $file (@files) {
-    next unless -r $file->[0] && open my $handle, '<', $file->[0];
+    next unless -f $file->[0] && -s _ && -s _ <= 1048576 && open my $handle, '<', $file->[0];
     $self->_context($file->[1], [[<$handle>]]);
     return $self;
   }

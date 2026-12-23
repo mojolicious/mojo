@@ -62,13 +62,28 @@ subtest 'Parse multiple request cookies (Netscape)' => sub {
   is $cookies->[2],        undef,                  'no more cookies';
 };
 
-subtest 'Parse multiple request cookies from multiple header values (Netscape)' => sub {
-  my $cookies = Mojo::Cookie::Request->parse('CUSTOMER=WILE_E_COYOTE, PART_NUMBER=ROCKET_LAUNCHER_0001');
-  is $cookies->[0]->name,  'CUSTOMER',             'right name';
-  is $cookies->[0]->value, 'WILE_E_COYOTE',        'right value';
-  is $cookies->[1]->name,  'PART_NUMBER',          'right name';
-  is $cookies->[1]->value, 'ROCKET_LAUNCHER_0001', 'right value';
-  is $cookies->[2],        undef,                  'no more cookies';
+subtest 'Parse request cookies only separated by semicolons (RFC 6265)' => sub {
+  my $parse = sub {
+    [map { [$_->name, $_->value] } @{Mojo::Cookie::Request->parse(shift)}];
+  };
+
+  subtest 'Comma and whitespace' => sub {
+    is_deeply $parse->('a=b, c=d;e = f g=h ;; i'), [['a', 'b, c=d'], ['e', 'f g=h'], ['i', '']], 'right cookies';
+    is_deeply $parse->("\x{a0}a=b\x{a0};\tc=\td\t"), [["\x{a0}a", "b\x{a0}"], ['c', 'd']], 'right cookies';
+  };
+
+  subtest 'Quotes' => sub {
+    is_deeply $parse->('a="b; c=d"; e="f"g; h="i j"'), [['a', '"b'], ['c', 'd"'], ['e', '"f"g'], ['h', 'i j']],
+      'right cookies';
+  };
+
+  subtest 'Injected cookie in incomplete value' => sub {
+    is_deeply $parse->('session=1; theme="x,session=2'), [['session', '1'], ['theme', '"x,session=2']], 'right cookies';
+  };
+
+  subtest 'No name' => sub {
+    is_deeply $parse->(' ; =a; ="b";'), [], 'no cookies';
+  };
 };
 
 subtest 'Parse request cookie without value (RFC 2965)' => sub {
@@ -90,14 +105,14 @@ subtest 'Parse quoted request cookie (RFC 2965)' => sub {
 };
 
 subtest 'Parse quoted request cookie roundtrip (RFC 2965)' => sub {
-  my $cookies = Mojo::Cookie::Request->parse('$Version=1; foo="b ,a\";= r\"\\\\"; $Path="/test"');
-  is $cookies->[0]->name,  'foo',          'right name';
-  is $cookies->[0]->value, 'b ,a";= r"\\', 'right value';
-  is $cookies->[1],        undef,          'no more cookies';
+  my $cookies = Mojo::Cookie::Request->parse('$Version=1; foo="b ,a\"= r\"\\\\"; $Path="/test"');
+  is $cookies->[0]->name,  'foo',         'right name';
+  is $cookies->[0]->value, 'b ,a"= r"\\', 'right value';
+  is $cookies->[1],        undef,         'no more cookies';
   $cookies = Mojo::Cookie::Request->parse($cookies->[0]->to_string);
-  is $cookies->[0]->name,  'foo',          'right name';
-  is $cookies->[0]->value, 'b ,a";= r"\\', 'right value';
-  is $cookies->[1],        undef,          'no more cookies';
+  is $cookies->[0]->name,  'foo',         'right name';
+  is $cookies->[0]->value, 'b ,a"= r"\\', 'right value';
+  is $cookies->[1],        undef,         'no more cookies';
 };
 
 subtest 'Parse quoted request cookie roundtrip (RFC 2965, alternative)' => sub {
@@ -112,17 +127,6 @@ subtest 'Parse quoted request cookie roundtrip (RFC 2965, alternative)' => sub {
 };
 
 subtest 'Parse quoted request cookie roundtrip (RFC 2965, another alternative)' => sub {
-  my $cookies = Mojo::Cookie::Request->parse('$Version=1; foo="b ;a\" r\"\\\\"; $Path="/test"');
-  is $cookies->[0]->name,  'foo',        'right name';
-  is $cookies->[0]->value, 'b ;a" r"\\', 'right value';
-  is $cookies->[1],        undef,        'no more cookies';
-  $cookies = Mojo::Cookie::Request->parse($cookies->[0]->to_string);
-  is $cookies->[0]->name,  'foo',        'right name';
-  is $cookies->[0]->value, 'b ;a" r"\\', 'right value';
-  is $cookies->[1],        undef,        'no more cookies';
-};
-
-subtest 'Parse quoted request cookie roundtrip (RFC 2965, yet another alternative)' => sub {
   my $cookies = Mojo::Cookie::Request->parse('$Version=1; foo="\"b a\" r\""; $Path="/test"');
   is $cookies->[0]->name,  'foo',      'right name';
   is $cookies->[0]->value, '"b a" r"', 'right value';
@@ -257,7 +261,7 @@ subtest 'Parse quoted response cookie (RFC 6265, alternative)' => sub {
   my $cookies = Mojo::Cookie::Response->parse('foo="b a\" ;r\"\\\\" ; domain=example.com ; path=/test ; Max-Age=60'
       . ' ; expires=Thu, 07 Aug 2008 07:07:59 GMT ; secure');
   is $cookies->[0]->name,    'foo',         'right name';
-  is $cookies->[0]->value,   'b a" ;r"\\',  'right value';
+  is $cookies->[0]->value,   'b a\\',       'right value';
   is $cookies->[0]->domain,  'example.com', 'right domain';
   is $cookies->[0]->path,    '/test',       'right path';
   is $cookies->[0]->max_age, 60,            'right max age value';
@@ -267,25 +271,25 @@ subtest 'Parse quoted response cookie (RFC 6265, alternative)' => sub {
 };
 
 subtest 'Parse quoted response cookie roundtrip (RFC 6265)' => sub {
-  my $cookies = Mojo::Cookie::Response->parse('foo="b ,a\";= r\"\\\\"; Domain=example.com; Path=/test; Max-Age=60;'
+  my $cookies = Mojo::Cookie::Response->parse('foo="b ,a\"= r\"\\\\"; Domain=example.com; Path=/test; Max-Age=60;'
       . ' Expires=Thu, 07 Aug 2008 07:07:59 GMT; Secure');
-  is $cookies->[0]->name,    'foo',          'right name';
-  is $cookies->[0]->value,   'b ,a";= r"\\', 'right value';
-  is $cookies->[0]->domain,  'example.com',  'right domain';
-  is $cookies->[0]->path,    '/test',        'right path';
-  is $cookies->[0]->max_age, 60,             'right max age value';
-  is $cookies->[0]->expires, 1218092879,     'right expires value';
-  is $cookies->[0]->secure,  1,              'right secure flag';
-  is $cookies->[1],          undef,          'no more cookies';
+  is $cookies->[0]->name,    'foo',         'right name';
+  is $cookies->[0]->value,   'b ,a"= r"\\', 'right value';
+  is $cookies->[0]->domain,  'example.com', 'right domain';
+  is $cookies->[0]->path,    '/test',       'right path';
+  is $cookies->[0]->max_age, 60,            'right max age value';
+  is $cookies->[0]->expires, 1218092879,    'right expires value';
+  is $cookies->[0]->secure,  1,             'right secure flag';
+  is $cookies->[1],          undef,         'no more cookies';
   $cookies = Mojo::Cookie::Response->parse($cookies->[0]->to_string);
-  is $cookies->[0]->name,    'foo',          'right name';
-  is $cookies->[0]->value,   'b ,a";= r"\\', 'right value';
-  is $cookies->[0]->domain,  'example.com',  'right domain';
-  is $cookies->[0]->path,    '/test',        'right path';
-  is $cookies->[0]->max_age, 60,             'right max age value';
-  is $cookies->[0]->expires, 1218092879,     'right expires value';
-  is $cookies->[0]->secure,  1,              'right secure flag';
-  is $cookies->[1],          undef,          'no more cookies';
+  is $cookies->[0]->name,    'foo',         'right name';
+  is $cookies->[0]->value,   'b ,a"= r"\\', 'right value';
+  is $cookies->[0]->domain,  'example.com', 'right domain';
+  is $cookies->[0]->path,    '/test',       'right path';
+  is $cookies->[0]->max_age, 60,            'right max age value';
+  is $cookies->[0]->expires, 1218092879,    'right expires value';
+  is $cookies->[0]->secure,  1,             'right secure flag';
+  is $cookies->[1],          undef,         'no more cookies';
 };
 
 subtest 'Parse quoted response cookie roundtrip (RFC 6265, alternative)' => sub {
@@ -310,20 +314,11 @@ subtest 'Parse quoted response cookie roundtrip (RFC 6265, alternative)' => sub 
   is $cookies->[1],          undef,         'no more cookies';
 };
 
-subtest 'Parse quoted response cookie roundtrip (RFC 6265, another alternative)' => sub {
+subtest 'Parse quoted response cookie with semicolon' => sub {
   my $cookies = Mojo::Cookie::Response->parse('foo="b ;a\" r\"\\\\"; Domain=example.com; Path=/test; Max-Age=60;'
       . ' Expires=Thu, 07 Aug 2008 07:07:59 GMT;  Secure');
   is $cookies->[0]->name,    'foo',         'right name';
-  is $cookies->[0]->value,   'b ;a" r"\\',  'right value';
-  is $cookies->[0]->domain,  'example.com', 'right domain';
-  is $cookies->[0]->path,    '/test',       'right path';
-  is $cookies->[0]->max_age, 60,            'right max age value';
-  is $cookies->[0]->expires, 1218092879,    'right expires value';
-  is $cookies->[0]->secure,  1,             'right secure flag';
-  is $cookies->[1],          undef,         'no more cookies';
-  $cookies = Mojo::Cookie::Response->parse($cookies->[0]->to_string);
-  is $cookies->[0]->name,    'foo',         'right name';
-  is $cookies->[0]->value,   'b ;a" r"\\',  'right value';
+  is $cookies->[0]->value,   '"b',          'right value';
   is $cookies->[0]->domain,  'example.com', 'right domain';
   is $cookies->[0]->path,    '/test',       'right path';
   is $cookies->[0]->max_age, 60,            'right max age value';
@@ -332,7 +327,7 @@ subtest 'Parse quoted response cookie roundtrip (RFC 6265, another alternative)'
   is $cookies->[1],          undef,         'no more cookies';
 };
 
-subtest 'Parse quoted response cookie roundtrip (RFC 6265, yet another alternative)' => sub {
+subtest 'Parse quoted response cookie roundtrip (RFC 6265, another alternative)' => sub {
   my $cookies = Mojo::Cookie::Response->parse('foo="\"b a\" r\""; Domain=example.com; Path=/test; Max-Age=60;'
       . ' Expires=Thu, 07 Aug 2008 07:07:59 GMT; Secure');
   is $cookies->[0]->name,    'foo',         'right name';
@@ -454,6 +449,22 @@ subtest 'Parse response cookie with two digit year (RFC 6265)' => sub {
   is $cookies->[0]->expires, 942189160, 'right expires value';
   is $cookies->[0]->secure,  1,         'right secure flag';
   is $cookies->[1],          undef,     'no more cookies';
+};
+
+subtest 'Request cookie with semicolon' => sub {
+  for my $attr (qw(name value)) {
+    my $cookie = Mojo::Cookie::Request->new(name => 'foo', value => 'bar', $attr => 'a; session=b');
+    eval { $cookie->to_string };
+    like $@, qr/^Invalid characters in cookie ".+" at .*cookie\.t/, 'right error';
+  }
+};
+
+subtest 'Response cookie with semicolon' => sub {
+  for my $attr (qw(name value domain path samesite max_age)) {
+    my $cookie = Mojo::Cookie::Response->new(name => 'foo', value => 'bar', $attr => 'a; Domain=example.com');
+    eval { $cookie->to_string };
+    like $@, qr/^Invalid characters in cookie ".+" at .*cookie\.t/, 'right error';
+  }
 };
 
 subtest 'Abstract methods' => sub {

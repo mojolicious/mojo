@@ -19,6 +19,7 @@ subtest 'Proxy detection with uppercase variable names' => sub {
   ok !$proxy->is_needed('dummy.mojolicious.org'), 'no proxy needed';
   ok $proxy->is_needed('icious.org'),             'proxy needed';
   ok $proxy->is_needed('localhost'),              'proxy needed';
+  ok $proxy->is_needed('evilmojolicious.org'),    'proxy needed';
 };
 
 subtest 'Proxy detection with lowercase variable names' => sub {
@@ -43,6 +44,38 @@ subtest 'Proxy detection with lowercase variable names' => sub {
   ok !$proxy->is_needed('example.com'),           'no proxy needed';
   ok !$proxy->is_needed('www.example.com'),       'no proxy needed';
   ok $proxy->is_needed('www.example.com.com'),    'proxy needed';
+};
+
+subtest 'Proxy exclusion list' => sub {
+  my $proxy = Mojo::UserAgent::Proxy->new(not => ['example.com', '.mojolicious.org']);
+  ok !$proxy->is_needed('EXAMPLE.com'),          'no proxy needed';
+  ok !$proxy->is_needed('mojolicious.org'),      'no proxy needed';
+  ok !$proxy->is_needed('docs.mojolicious.org'), 'no proxy needed';
+  ok $proxy->is_needed('notexample.com'),        'proxy needed';
+  ok $proxy->is_needed('docsmojolicious.org'),   'proxy needed';
+  ok $proxy->is_needed('example.com.evil.com'),  'proxy needed';
+
+  subtest 'No host' => sub {
+    my @warnings;
+    local $SIG{__WARN__} = sub { push @warnings, @_ };
+    ok $proxy->is_needed(undef), 'proxy needed';
+    is_deeply \@warnings, [], 'no warnings';
+  };
+};
+
+subtest 'Proxy detection with CGI environment' => sub {
+  local $^O                     = 'linux';
+  local $ENV{GATEWAY_INTERFACE} = 'CGI/1.1';
+  local $ENV{HTTP_PROXY}        = 'http://evil.example.com';
+  local $ENV{http_proxy};
+  is(Mojo::UserAgent::Proxy->new->tap('detect')->http, undef, 'no proxy');
+  $ENV{http_proxy} = 'http://proxy.example.com';
+  is(Mojo::UserAgent::Proxy->new->tap('detect')->http, 'http://proxy.example.com', 'right proxy');
+
+  subtest 'Windows' => sub {
+    local $^O = 'MSWin32';
+    is(Mojo::UserAgent::Proxy->new->tap('detect')->http, undef, 'no proxy');
+  };
 };
 
 done_testing();

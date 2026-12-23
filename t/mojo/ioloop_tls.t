@@ -531,4 +531,46 @@ subtest 'TLS handshake timeout' => sub {
   ok !$accepted, 'connection has not been accepted';
 };
 
+subtest 'Connection limit' => sub {
+  my $loop     = Mojo::IOLoop->new->max_connections(2);
+  my $accepted = 0;
+  my $id       = $loop->server(address => '127.0.0.1', tls => 1, sub { $accepted++ });
+  my $acceptor = $loop->acceptor($id);
+  my $port     = $acceptor->port;
+  my $timeout;
+  $loop->timer(5 => sub { $timeout++; shift->stop });
+
+  my @handshakes;
+  $acceptor->on(handshake => sub { push @handshakes, pop });
+
+  subtest 'TLS handshakes in progress' => sub {
+    my @idle = map { IO::Socket::IP->new(PeerAddr => '127.0.0.1', PeerPort => $port) } 1 .. 2;
+    $loop->one_tick until !$acceptor->is_accepting || $timeout;
+    ok !$acceptor->is_accepting, 'not accepting connections';
+    is $accepted,          0, 'no connections accepted';
+    is scalar @handshakes, 2, 'two handshakes started';
+    isa_ok $handshakes[0], 'Mojo::IOLoop::TLS', 'right object';
+  };
+
+  subtest 'Failed TLS handshakes' => sub {
+    $loop->one_tick until $acceptor->is_accepting || $timeout;
+    ok $acceptor->is_accepting, 'accepting connections again';
+  };
+
+  subtest 'Finished TLS handshake' => sub {
+    my ($err, $stream);
+    $loop->client(
+      {port => $port, tls => 1, tls_options => {SSL_verify_mode => 0x00}} => sub {
+        (my $loop, $err, $stream) = @_;
+        $loop->stop;
+      }
+    );
+    $loop->start;
+    ok !$err, 'no error';
+    $loop->one_tick until $accepted || $timeout;
+    is $accepted, 1, 'one connection accepted';
+    ok $acceptor->is_accepting, 'still accepting connections';
+  };
+};
+
 done_testing();

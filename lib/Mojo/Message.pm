@@ -37,7 +37,7 @@ sub body_params {
 
   return $self->{body_params} if $self->{body_params};
   my $params = $self->{body_params} = Mojo::Parameters->new;
-  $params->charset($self->content->charset || $self->default_charset);
+  $params->charset($self->default_charset);
 
   # "application/x-www-form-urlencoded"
   my $type = $self->headers->content_type // '';
@@ -151,6 +151,9 @@ sub parse {
   # Start-line
   unless ($self->{state}) {
 
+    # Ignore any leading empty lines
+    $self->{buffer} =~ s/^\s+//;
+
     # Check start-line size
     my $len = index $self->{buffer}, "\x0a";
     $len = length $self->{buffer} if $len < 0;
@@ -161,16 +164,17 @@ sub parse {
 
   # Content
   my $state = $self->{state} // '';
+  my $max   = $self->content->{max_size} = $self->max_message_size;
   $self->content($self->content->parse(delete $self->{buffer})) if $state eq 'content' || $state eq 'finished';
 
   # Check message size (including decompressed content)
-  my $max = $self->max_message_size;
-  my $gz  = $self->content->{gz};
+  my $gz = $self->content->{gz};
   return $self->_limit('Maximum message size exceeded')
     if $max && ($max < $self->{raw_size} || $gz && $max < $gz->total_out);
 
   # Check header size
-  return $self->_limit('Maximum header size exceeded') if $self->headers->is_limit_exceeded;
+  return $self->_limit('Maximum header size exceeded')
+    if $self->headers->is_limit_exceeded || $self->content->{header_limit};
 
   # Check number of parts
   return $self->_limit('Maximum number of parts exceeded') if $self->content->{too_many_parts};
@@ -194,7 +198,7 @@ sub start_line_size { croak 'Method "start_line_size" not implemented by subclas
 sub text {
   my $self    = shift;
   my $body    = $self->body;
-  my $charset = $self->content->charset || $self->default_charset;
+  my $charset = $self->default_charset;
   return $charset ? decode($charset, $body) // $body : $body;
 }
 
@@ -248,7 +252,7 @@ sub _formdata {
   my $formdata = $self->{formdata} = {params => [], uploads => []};
   my $content  = $self->content;
   return $formdata unless $content->is_multipart;
-  my $charset = $content->charset || $self->default_charset;
+  my $charset = $self->default_charset;
 
   # Check all parts recursively
   my @parts = ($content);
@@ -568,7 +572,8 @@ Check if message parser/generator is finished.
   my $bool = $msg->is_limit_exceeded;
 
 Check if message has exceeded L</"max_line_size">, L</"max_message_size">, L</"max_params">,
-L<Mojo::Content/"max_buffer_size">, L<Mojo::Content::MultiPart/"max_parts"> or L<Mojo::Headers/"max_line_size">.
+L<Mojo::Content/"max_buffer_size">, L<Mojo::Content::MultiPart/"max_parts">, L<Mojo::Headers/"max_line_size"> or
+L<Mojo::Message::Request/"max_cookies">.
 
 =head2 json
 
@@ -607,7 +612,7 @@ Size of the start-line in bytes. Meant to be overloaded in a subclass.
 
   my $str = $msg->text;
 
-Retrieve L</"body"> and try to decode it with L<Mojo::Content/"charset"> or L</"default_charset">.
+Retrieve L</"body"> and try to decode it with L</"default_charset">.
 
 =head2 to_string
 

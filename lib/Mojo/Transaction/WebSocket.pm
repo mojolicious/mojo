@@ -7,6 +7,9 @@ use Mojo::JSON          qw(encode_json j);
 use Mojo::Util          qw(decode encode trim);
 use Mojo::WebSocket     qw(WS_BINARY WS_CLOSE WS_CONTINUATION WS_PING WS_PONG WS_TEXT);
 
+# Maximum number of pong frames waiting to be written
+my $MAX_PONGS = 100;
+
 has [qw(compressed established handshake masked)];
 has max_websocket_size => sub { $ENV{MOJO_MAX_WEBSOCKET_SIZE} || 262144 };
 
@@ -73,9 +76,13 @@ sub parse_message {
   my $op = $frame->[4];
   return $self->finish(1002) if $op >= WS_CLOSE && (!$frame->[0] || length $frame->[5] > 125);
 
-  # Ping/Pong
-  return $self->send([1, 0, 0, 0, WS_PONG, $frame->[5]]) if $op == WS_PING;
-  return undef                                           if $op == WS_PONG;
+  # Ping/Pong (only the most recent ping needs a response if the other side can't keep up)
+  if ($op == WS_PING) {
+    return $self->{pong} = $frame->[5] if ($self->{pongs} // 0) >= $MAX_PONGS;
+    $self->{pongs}++;
+    return $self->send([1, 0, 0, 0, WS_PONG, $frame->[5]]);
+  }
+  return undef if $op == WS_PONG;
 
   # Close
   if ($op == WS_CLOSE) {
@@ -99,7 +106,7 @@ sub parse_message {
       ||= Compress::Raw::Zlib::Inflate->new(Bufsize => $max, LimitOutput => 1, WindowBits => -15);
     $inflate->inflate(($msg .= "\x00\x00\xff\xff"), my $out);
     return $self->finish(1009) if length $msg;
-    $msg = $out;
+    $self->{inflated} += length($msg = $out);
   }
 
   $self->emit(json => j($msg)) if $self->has_subscribers('json');
@@ -130,17 +137,29 @@ sub server_read {
 
   $self->{read} .= $chunk;
   my $max = $self->max_websocket_size;
-  while (my $frame = Mojo::WebSocket::parse_frame(\$self->{read}, $max)) {
-    $self->finish(1009) and last unless ref $frame;
-    $self->parse_message($frame);
+
+  # Limit how long compressed messages can block (server and user agent continue after handling other events)
+  @$self{qw(inflated pending)} = (0, 0);
+  while (!$self->{closing} && !$self->{pending} && (my $frame = Mojo::WebSocket::parse_frame(\$self->{read}, $max))) {
+    ref $frame ? $self->parse_message($frame) : $self->finish(1009);
+    $self->{pending} = $self->{inflated} > $max;
   }
 
-  $self->emit('resume');
+  # Ignore everything after we have sent a close frame
+  delete @$self{qw(message read)} if $self->{closing};
+
+  return $self;
 }
 
 sub server_write {
   my $self = shift;
-  $self->emit('drain') unless length($self->{write} //= '');
+  unless (length($self->{write} //= '')) {
+    my $pong = delete $self->{pong};
+    $self->{pongs} = 0;
+    $self->{write} = Mojo::WebSocket::build_frame($self->masked, 1, 0, 0, 0, WS_PONG, $pong)
+      if defined $pong && !$self->{closing};
+    $self->emit('drain');
+  }
   $self->completed if !length $self->{write} && $self->{closing};
   return delete $self->{write};
 }

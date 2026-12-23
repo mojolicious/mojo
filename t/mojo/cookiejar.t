@@ -216,6 +216,24 @@ subtest 'Gather and prepare cookies with same name (with and without domain)' =>
   is $cookies->[1],        undef,  'no second cookie';
 };
 
+subtest 'Cookies without domain are preserved for subdomains' => sub {
+  my $jar = Mojo::UserAgent::CookieJar->new;
+  my $tx  = Mojo::Transaction::HTTP->new;
+  $tx->req->url->parse('http://example.com/');
+  $tx->res->cookies({name => 'foo', value => 'bar'});
+  $jar->collect($tx);
+  is_deeply $jar->find(Mojo::URL->new('http://www.example.com/')),                    [],      'no cookies';
+  is_deeply [map { $_->value } @{$jar->find(Mojo::URL->new('http://example.com/'))}], ['bar'], 'right value';
+};
+
+subtest 'Host name too long' => sub {
+  my $jar = Mojo::UserAgent::CookieJar->new;
+  $jar->add(Mojo::Cookie::Response->new(name => 'foo', value => 'bar', domain => 'example.com', path => '/'));
+  my $url = Mojo::URL->new('http://' . 'a.' x 122 . 'example.com/');
+  is_deeply [map { $_->value } @{$jar->find($url)}],                             ['bar'], 'right value';
+  is_deeply $jar->find(Mojo::URL->new('http://' . 'a.' x 123 . 'example.com/')), [],      'no cookies';
+};
+
 subtest 'Gather and prepare cookies for "localhost" (valid and invalid)' => sub {
   my $jar = Mojo::UserAgent::CookieJar->new;
   my $tx  = Mojo::Transaction::HTTP->new;
@@ -233,17 +251,50 @@ subtest 'Gather and prepare cookies for "localhost" (valid and invalid)' => sub 
   is $tx->req->cookie('bar'),        undef,   'no cookie';
 };
 
-subtest 'Gather and prepare cookies for unknown public suffix (with IDNA)' => sub {
+subtest 'Gather and prepare cookies for top-level domain' => sub {
   my $jar = Mojo::UserAgent::CookieJar->new;
   my $tx  = Mojo::Transaction::HTTP->new;
-  $tx->req->url->parse('http://bücher.com/foo');
+  $tx->req->url->parse('http://evil.com/foo');
   $tx->res->cookies(
-    Mojo::Cookie::Response->new(domain => 'com',               path => '/foo', name => 'foo', value => 'bar'),
-    Mojo::Cookie::Response->new(domain => 'xn--bcher-kva.com', path => '/foo', name => 'bar', value => 'baz')
+    Mojo::Cookie::Response->new(domain => 'com',      path => '/', name => 'foo', value => 'bar'),
+    Mojo::Cookie::Response->new(domain => 'evil.com', path => '/', name => 'bar', value => 'baz')
   );
   $jar->collect($tx);
   $tx = Mojo::Transaction::HTTP->new;
-  $tx->req->url->parse('http://bücher.com/foo');
+  $tx->req->url->parse('http://evil.com/foo');
+  $jar->prepare($tx);
+  is $tx->req->cookie('foo'),        undef, 'no cookie';
+  is $tx->req->cookie('bar')->value, 'baz', 'right value';
+  $tx = Mojo::Transaction::HTTP->new;
+  $tx->req->url->parse('http://example.com/foo');
+  $jar->prepare($tx);
+  is $tx->req->cookie('foo'), undef, 'no cookie';
+  is $tx->req->cookie('bar'), undef, 'no cookie';
+
+  subtest 'Trailing dot' => sub {
+    my $jar = Mojo::UserAgent::CookieJar->new;
+    my $tx  = Mojo::Transaction::HTTP->new;
+    $tx->req->url->parse('http://evil.com./foo');
+    $tx->res->cookies(Mojo::Cookie::Response->new(domain => 'com.', path => '/', name => 'foo', value => 'bar'));
+    $jar->collect($tx);
+    $tx = Mojo::Transaction::HTTP->new;
+    $tx->req->url->parse('http://example.com./foo');
+    $jar->prepare($tx);
+    is $tx->req->cookie('foo'), undef, 'no cookie';
+  };
+};
+
+subtest 'Gather and prepare cookies for unknown public suffix (with IDNA)' => sub {
+  my $jar = Mojo::UserAgent::CookieJar->new;
+  my $tx  = Mojo::Transaction::HTTP->new;
+  $tx->req->url->parse('http://bücher.co.uk/foo');
+  $tx->res->cookies(
+    Mojo::Cookie::Response->new(domain => 'co.uk',               path => '/foo', name => 'foo', value => 'bar'),
+    Mojo::Cookie::Response->new(domain => 'xn--bcher-kva.co.uk', path => '/foo', name => 'bar', value => 'baz')
+  );
+  $jar->collect($tx);
+  $tx = Mojo::Transaction::HTTP->new;
+  $tx->req->url->parse('http://bücher.co.uk/foo');
   $jar->prepare($tx);
   is $tx->req->cookie('foo')->name,  'foo', 'right name';
   is $tx->req->cookie('foo')->value, 'bar', 'right value';
@@ -254,14 +305,14 @@ subtest 'Gather and prepare cookies for unknown public suffix (with IDNA)' => su
 subtest 'Gather and prepare cookies for public suffix (with IDNA)' => sub {
   my $jar = Mojo::UserAgent::CookieJar->new;
   my $tx  = Mojo::Transaction::HTTP->new;
-  $tx->req->url->parse('http://bücher.com/foo');
+  $tx->req->url->parse('http://bücher.co.uk/foo');
   $tx->res->cookies(
-    Mojo::Cookie::Response->new(domain => 'com',               path => '/foo', name => 'foo', value => 'bar'),
-    Mojo::Cookie::Response->new(domain => 'xn--bcher-kva.com', path => '/foo', name => 'bar', value => 'baz')
+    Mojo::Cookie::Response->new(domain => 'co.uk',               path => '/foo', name => 'foo', value => 'bar'),
+    Mojo::Cookie::Response->new(domain => 'xn--bcher-kva.co.uk', path => '/foo', name => 'bar', value => 'baz')
   );
-  $jar->ignore(sub { shift->domain eq 'com' })->collect($tx);
+  $jar->ignore(sub { shift->domain eq 'co.uk' })->collect($tx);
   $tx = Mojo::Transaction::HTTP->new;
-  $tx->req->url->parse('http://bücher.com/foo');
+  $tx->req->url->parse('http://bücher.co.uk/foo');
   $jar->prepare($tx);
   is $tx->req->cookie('foo'),        undef, 'no cookie';
   is $tx->req->cookie('bar')->name,  'bar', 'right name';
@@ -380,6 +431,138 @@ subtest 'Gather cookies with invalid path' => sub {
   is_deeply $jar->all, [], 'no cookies';
 };
 
+subtest 'Too many cookies' => sub {
+  my $jar = Mojo::UserAgent::CookieJar->new;
+
+  subtest 'One response' => sub {
+    my $tx = Mojo::Transaction::HTTP->new;
+    $tx->req->url->parse('http://example.com');
+    $tx->res->headers->set_cookie(join ', ', map {"a$_=1"} 1 .. 1000);
+    $jar->collect($tx);
+    is scalar @{$jar->all}, 180, 'right number of cookies';
+  };
+
+  subtest 'Oldest cookies are removed first' => sub {
+    $jar->add(Mojo::Cookie::Response->new(domain => 'example.com', path => '/', name => "b$_", value => 1)) for 1 .. 5;
+    $jar->add(Mojo::Cookie::Response->new(domain => 'example.org', path => '/', name => 'c',   value => 1));
+    is scalar @{$jar->all}, 181, 'right number of cookies';
+    my @names = map { $_->name } @{$jar->find(Mojo::URL->new('http://example.com'))};
+    is $names[0],                                                   'a6', 'right name';
+    is $names[-1],                                                  'b5', 'right name';
+    is $jar->find(Mojo::URL->new('http://example.org'))->[0]->name, 'c',  'right name';
+  };
+
+  subtest 'Custom limit' => sub {
+    my $jar = Mojo::UserAgent::CookieJar->new(max_cookies => 2);
+    my $tx  = Mojo::Transaction::HTTP->new;
+    $tx->req->url->parse('http://example.com');
+    $tx->res->headers->set_cookie('a=1, b=1, c=1');
+    $jar->collect($tx);
+    is_deeply [map { $_->name } @{$jar->all}], ['a', 'b'], 'right cookies';
+    $jar->add(Mojo::Cookie::Response->new(domain => 'example.com', path => '/', name => 'd', value => 1));
+    is_deeply [map { $_->name } @{$jar->all}], ['b', 'd'], 'right cookies';
+  };
+
+  subtest 'Secure cookies are removed last' => sub {
+    my $jar = Mojo::UserAgent::CookieJar->new;
+    my $add = sub {
+      my ($name, $secure) = @_;
+      $jar->add(Mojo::Cookie::Response->new(
+        domain => 'example.com',
+        path   => '/',
+        name   => $name,
+        value  => 1,
+        secure => $secure
+      ));
+    };
+    $add->('a',   1);
+    $add->("b$_", 0) for 1 .. 180;
+    is scalar @{$jar->all}, 180, 'right number of cookies';
+    is_deeply [map { $_->name } @{$jar->all}[0, 1]], ['a', 'b2'], 'secure cookie has not been removed';
+    $add->("c$_", 1) for 1 .. 180;
+    is scalar @{$jar->all}, 180, 'right number of cookies';
+    is_deeply [map { $_->name } @{$jar->all}[0, -1]], ['c1', 'c180'], 'oldest secure cookie has been removed';
+  };
+
+  subtest 'Total limit' => sub {
+    my $jar = Mojo::UserAgent::CookieJar->new(max_total_cookies => 3);
+    my $add = sub {
+      my ($domain, $name, $secure) = @_;
+      $jar->add(
+        Mojo::Cookie::Response->new(domain => $domain, path => '/', name => $name, value => 1, secure => $secure));
+    };
+    $add->('example.com', 'a', 1);
+    $add->('example.com', 'b', 0);
+    $add->('example.org', 'c', 0);
+    is_deeply [map { $_->name } @{$jar->all}], ['a', 'b', 'c'], 'right cookies';
+    $add->('example.net', 'd', 0);
+    is_deeply [map { $_->name } @{$jar->all}], ['a', 'd', 'c'], 'cookie from largest domain has been removed';
+    $add->('example.net', 'e', 0);
+    is_deeply [map { $_->name } @{$jar->all}], ['a', 'e', 'c'], 'oldest cookie has been removed';
+  };
+};
+
+subtest 'Gather secure cookies from unencrypted response' => sub {
+  my $jar     = Mojo::UserAgent::CookieJar->new;
+  my $collect = sub {
+    my ($url, @cookies) = @_;
+    my $tx = Mojo::Transaction::HTTP->new;
+    $tx->req->url->parse($url);
+    $tx->res->cookies(map { Mojo::Cookie::Response->new(%$_) } @cookies);
+    $jar->collect($tx);
+    return [map { $_->name . '=' . $_->value } @{$jar->all}];
+  };
+
+  my $foo = {name => 'foo', value => 'bar', path => '/', secure => 1};
+  is_deeply $collect->('http://example.com',      $foo), [],          'no secure cookie';
+  is_deeply $collect->('https://www.example.com', $foo), ['foo=bar'], 'secure cookie';
+  $foo = {name => 'foo', value => 'evil', path => '/'};
+  is_deeply $collect->('http://www.example.com', $foo), ['foo=bar'], 'secure cookie has not been replaced';
+  is_deeply $collect->('http://www.example.com', {%$foo, path => '/foo'}), ['foo=bar'],
+    'secure cookie has not been shadowed';
+  is_deeply $collect->('http://www.example.com', {%$foo, domain => 'example.com'}), ['foo=bar'],
+    'secure cookie has not been shadowed';
+  is_deeply $collect->('http://www.example.com',  {%$foo, name => 'baz'}), ['foo=bar', 'baz=evil'], 'different name';
+  is_deeply $collect->('https://www.example.com', $foo), ['baz=evil', 'foo=evil'], 'secure cookie has been replaced';
+};
+
+subtest 'Gather and prepare quoted cookie with semicolon' => sub {
+  my $jar = Mojo::UserAgent::CookieJar->new;
+  my $tx  = Mojo::Transaction::HTTP->new;
+  $tx->req->url->parse('http://example.com');
+  $tx->res->headers->set_cookie('theme="dark; admin=1; x="; Path=/');
+  $jar->collect($tx);
+  $tx = Mojo::Transaction::HTTP->new;
+  $tx->req->url->parse('http://example.com');
+  $jar->prepare($tx);
+  is $tx->req->headers->cookie, 'theme="\"dark"', 'right cookie';
+  is_deeply [map { $_->name } @{$tx->req->cookies}], ['theme'], 'no injected cookies';
+};
+
+subtest 'CONNECT requests' => sub {
+  my $jar = Mojo::UserAgent::CookieJar->new;
+  $jar->add(Mojo::Cookie::Response->new(domain => 'example.com', path => '/', name => 'a', value => 'b', secure => 1));
+  my $tx = Mojo::Transaction::HTTP->new;
+  $tx->req->method('CONNECT')->url->parse('https://example.com');
+  $jar->prepare($tx);
+  is $tx->req->headers->cookie, undef, 'no cookies';
+  $tx->res->cookies(Mojo::Cookie::Response->new(name => 'c', value => 'd'));
+  $jar->collect($tx);
+  is_deeply [map { $_->name } @{$jar->all}], ['a'], 'no new cookies';
+};
+
+subtest 'Requests that do not use the cookie jar' => sub {
+  my $jar = Mojo::UserAgent::CookieJar->new;
+  $jar->add(Mojo::Cookie::Response->new(domain => 'example.com', path => '/', name => 'a', value => 'b'));
+  my $tx = Mojo::Transaction::HTTP->new;
+  $tx->req->with_jar(0)->url->parse('http://example.com');
+  $jar->prepare($tx);
+  is $tx->req->headers->cookie, undef, 'no cookies';
+  $tx->res->cookies(Mojo::Cookie::Response->new(name => 'c', value => 'd'));
+  $jar->collect($tx);
+  is_deeply [map { $_->name } @{$jar->all}], ['a'], 'no new cookies';
+};
+
 subtest 'Load cookies from Netscape cookies.txt file' => sub {
   my $cookies = curfile->dirname->child('cookies');
 
@@ -473,6 +656,23 @@ subtest 'Save cookies to Netscape cookies.txt file' => sub {
     my $content = $file->slurp;
     like $content, qr/# Netscape HTTP Cookie File/,                                      'Netscape comment is present';
     like $content, qr/# This file was generated by Mojolicious! Edit at your own risk./, 'warning comment is present';
+  };
+
+  subtest 'File permissions' => sub {
+    my $file = $tmp->child('permissions.txt');
+    my $jar  = Mojo::UserAgent::CookieJar->new(file => $file->to_string);
+    my $link = $tmp->child('link.txt')->spew('test');
+    symlink $link, "$file.$$";
+    my $umask = umask 0022;
+    $jar->save;
+    is $file->stat->mode & 07777, 0600, 'only accessible by the owner' unless $^O eq 'MSWin32';
+    $file->chmod(0640);
+    $jar->save;
+    is $file->stat->mode & 07777, 0640, 'permissions have been preserved' unless $^O eq 'MSWin32';
+    umask $umask;
+    is $link->slurp, 'test', 'symbolic link has not been followed';
+    is_deeply [sort map { $_->basename } @{$tmp->list->grep(qr/permissions/)}],
+      ['permissions.txt', "permissions.txt.$$"], 'no temporary files';
   };
 
   subtest 'Store standard cookies' => sub {

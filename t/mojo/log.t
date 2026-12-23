@@ -76,6 +76,14 @@ subtest 'Formatting' => sub {
   like $log->format->(time, 'debug', qw(Test 1 2 3)), qr/^debug:[0-9.]+:Test:1:2:3$/, 'right format';
 };
 
+subtest 'Control characters' => sub {
+  my $msg = "G\e[31mET\r\n\tfoo\x7f\x9b ♥";
+  my $log = Mojo::Log->new;
+  like $log->format->(time, 'debug', $msg), qr/\[debug\] G\\x1b\[31mET\\x0d\n\tfoo\\x7f\\x9b ♥\n$/, 'right format';
+  $log = Mojo::Log->new(short => 1);
+  like $log->format->(time, 'debug', $msg), qr/\[d\] G\\x1b\[31mET\\x0d\n\tfoo\\x7f\\x9b ♥\n$/, 'right format';
+};
+
 subtest 'Short log messages (systemd)' => sub {
   my $log = Mojo::Log->new;
   ok !$log->short, 'long messages';

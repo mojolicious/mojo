@@ -146,8 +146,8 @@ sub redirect {
 
   my $content = $new->res->content;
   $content->auto_decompress(0) unless $self->compressed;
-  my $headers = $new->req->url($location)->headers;
-  $headers->remove($_) for qw(Authorization Cookie Host Referer);
+  my $headers = $new->req->with_jar($req->with_jar)->url($location)->headers;
+  $headers->remove($_) for qw(Authorization Cookie Host Proxy-Authorization Referer);
   if ($res->content->has_subscribers('sse')) { $content->on(sse => $_) for @{$res->content->subscribers('sse')} }
 
   return $new->previous($old);
@@ -293,7 +293,7 @@ sub _parts {
       $filename = delete $value->{filename};
       $headers->from_hash($value);
       next unless defined $name;
-      $filename = url_escape $filename // $name, '"';
+      $filename = url_escape $filename // $name, '"\x0d\x0a';
       $filename = encode $charset, $filename if $charset;
     }
 
@@ -305,7 +305,7 @@ sub _parts {
 
     # Content-Disposition
     next if !defined $name || defined $headers->content_disposition;
-    $name = url_escape $name, '"';
+    $name = url_escape $name, '"\x0d\x0a';
     $name = encode $charset,  $name if $charset;
     my $disposition = qq{form-data; name="$name"};
     $disposition .= qq{; filename="$filename"} if defined $filename;

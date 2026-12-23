@@ -44,6 +44,19 @@ subtest 'Bad PID file' => sub {
   $prefork->app->log->unsubscribe(message => $cb);
 };
 
+subtest 'PID file is a dangling symbolic link' => sub {
+  plan skip_all => 'Symbolic link support required!' unless eval { symlink '', ''; 1 };
+  my $dir    = tempdir;
+  my $target = $dir->child('target');
+  my $file   = $dir->child('prefork.pid');
+  symlink $target, $file or die "Can't create symbolic link: $!";
+  my $prefork = Mojo::Server::Prefork->new(pid_file => $file);
+  $prefork->app->log->level('fatal');
+  eval { $prefork->ensure_pid_file($$) };
+  like $@, qr/Can't create process id file/, 'right error';
+  ok !-e $target, 'link has not been followed';
+};
+
 subtest 'Multiple workers and graceful shutdown' => sub {
   my $dir     = tempdir;
   my $file    = $dir->child('prefork.pid');

@@ -4,9 +4,9 @@ use Mojo::Base 'Mojo::Server';
 sub run {
   my ($self, $env) = @_;
 
-  my $tx  = $self->build_tx;
+  my $tx = $self->build_tx;
+  $self->_remote_address($tx->local_port($env->{SERVER_PORT}), $env->{REMOTE_ADDR});
   my $req = $tx->req->parse($env);
-  $tx->local_port($env->{SERVER_PORT})->remote_address($env->{REMOTE_ADDR});
 
   # Request body (may block if we try to read too much)
   my $len = $env->{CONTENT_LENGTH};

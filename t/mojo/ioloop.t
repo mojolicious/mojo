@@ -9,6 +9,7 @@ use Mojo::IOLoop::Client;
 use Mojo::IOLoop::Server;
 use Mojo::IOLoop::Stream;
 use Mojo::Promise;
+use Socket qw(SO_LINGER SOL_SOCKET);
 
 subtest 'Defaults' => sub {
   my $loop = Mojo::IOLoop->new;
@@ -296,6 +297,36 @@ subtest 'Stream throttling' => sub {
   is $client, $client_after, 'stream was writable while paused';
   is $client, 'works!',      'full message has been written';
   is_deeply \@waiting, [6, 0], 'right buffer sizes';
+};
+
+subtest 'Connection reset while the stream is paused' => sub {
+  plan skip_all => 'connection reset is not reported' if $^O eq 'MSWin32';
+
+  my ($err, $closed);
+  my $loop = Mojo::IOLoop->new;
+  my $id   = $loop->server(
+    {address => '127.0.0.1'} => sub {
+      my ($loop, $stream) = @_;
+      $stream->on(close => sub { $closed++; $loop->stop });
+      $stream->timeout(0)->write('x' x 10000000)->stop;
+    }
+  );
+  $loop->client(
+    {port => $loop->acceptor($id)->port} => sub {
+      my ($loop, $err, $stream) = @_;
+      $stream->on(
+        read => sub {
+          my $stream = shift;
+          $stream->handle->setsockopt(SOL_SOCKET, SO_LINGER, pack('ii', 1, 0));
+          $stream->close;
+        }
+      );
+    }
+  );
+  $loop->timer(10 => sub { shift->stop; $err = 'failed' });
+  $loop->start;
+  ok !$err, 'no error';
+  is $closed, 1, 'stream has been closed';
 };
 
 subtest 'Watermarks' => sub {

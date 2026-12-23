@@ -182,7 +182,8 @@ sub _get_data_file {
   my ($self, $rel) = @_;
 
   # Protect files without extensions and templates with two extensions
-  return undef if $rel !~ /\.\w+$/ || $rel =~ /\.\w+\.\w+$/;
+  my $name = $rel =~ s/.*\///sr;
+  return undef if $name !~ /\.\w+$/ || $name =~ /\.\w+(?:\+[^\/]+)?\.\w+$/;
 
   # Find file
   my @args = ($self->{index}{$rel}, $rel);

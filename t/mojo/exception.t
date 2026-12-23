@@ -2,7 +2,7 @@ use Mojo::Base -strict;
 
 use Test::More;
 use Mojo::Exception qw(check raise);
-use Mojo::File      qw(curfile);
+use Mojo::File      qw(curfile tempfile);
 
 package MojoTest::X::Foo;
 use Mojo::Base 'Mojo::Exception';
@@ -108,6 +108,33 @@ subtest 'Inspect (UTF-8)' => sub {
   is_deeply $e->lines_before->[-1], [3, 'no utf8;'],                            'right line';
   is_deeply $e->line,               [4, ''],                                    'right line';
   is_deeply $e->lines_after->[0],   [5, "my \$s = '\xDCber\x95r\xE9sum\xE9';"], 'right line';
+};
+
+subtest 'Inspect (unusual messages)' => sub {
+  my $file = curfile->sibling('exception', 'utf8.txt');
+
+  subtest 'Not a file' => sub {
+    my $dir = $file->dirname;
+    my $e   = Mojo::Exception->new("Whatever at $file line 3.\nDied at $dir line 1.")->inspect;
+    is_deeply $e->line, [3, 'use utf8;'], 'right line';
+  };
+
+  subtest 'File too large' => sub {
+    my $large = tempfile->spew("test\n" . 'x' x 1048576);
+    my $e     = Mojo::Exception->new("Whatever at $file line 3.\nDied at $large line 1.")->inspect;
+    is_deeply $e->line, [3, 'use utf8;'], 'right line';
+  };
+
+  subtest 'File without a size' => sub {
+    my $empty = tempfile->spew('');
+    my $e     = Mojo::Exception->new("Whatever at $file line 3.\nDied at $empty line 1.")->inspect;
+    is_deeply $e->line, [3, 'use utf8;'], 'right line';
+  };
+
+  subtest 'Incomplete locations' => sub {
+    my $e = Mojo::Exception->new("at at line\nat at $file\nDied at $file line 3.\nat line 4")->inspect;
+    is_deeply $e->line, [3, 'use utf8;'], 'right line';
+  };
 };
 
 subtest 'Context' => sub {

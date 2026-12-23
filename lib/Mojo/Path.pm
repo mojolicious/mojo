@@ -10,11 +10,13 @@ sub canonicalize {
   my $self = shift;
 
   my $parts = $self->parts;
-  for (my $i = 0; $i <= $#$parts;) {
-    if    (!length $parts->[$i] || $parts->[$i] eq '.' || $parts->[$i] eq '...') { splice @$parts, $i, 1 }
-    elsif ($i < 1 || $parts->[$i] ne '..' || $parts->[$i - 1] eq '..')           { $i++ }
-    else                                                                         { splice @$parts, --$i, 2 }
+  my @new;
+  for my $part (@$parts) {
+    next if !length $part || $part eq '.' || $part eq '...';
+    if   ($part eq '..' && @new && $new[-1] ne '..') { pop @new }
+    else                                             { push @new, $part }
   }
+  @$parts = @new;
 
   return @$parts ? $self : $self->trailing_slash(undef);
 }

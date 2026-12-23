@@ -3,6 +3,7 @@ use Mojo::Base 'Mojo::Message';
 
 use Mojo::Cookie::Response;
 use Mojo::Date;
+use Mojo::Util qw(decode);
 
 has [qw(code message)];
 has max_message_size => sub { $ENV{MOJO_MAX_MESSAGE_SIZE} // 2147483648 };
@@ -138,6 +139,13 @@ sub is_server_error { shift->_status_class(500) }
 sub is_success { shift->_status_class(200) }
 
 sub start_line_size { length shift->_start_line->{start_buffer} }
+
+sub text {
+  my $self    = shift;
+  my $body    = $self->body;
+  my $charset = $self->content->charset || $self->default_charset;
+  return $charset ? decode($charset, $body) // $body : $body;
+}
 
 sub _start_line {
   my $self = shift;
@@ -307,6 +315,13 @@ Check if this response has a C<2xx> status L</"code">.
   my $size = $req->start_line_size;
 
 Size of the status-line in bytes. Note that this method finalizes the response.
+
+=head2 text
+
+  my $str = $res->text;
+
+Retrieve L<Mojo::Message/"body"> and try to decode it with L<Mojo::Content/"charset"> or
+L<Mojo::Message/"default_charset">.
 
 =head1 SEE ALSO
 

@@ -665,6 +665,18 @@ $t->get_ok('/redispatch/secret?rly=1')
   ->header_is(Server => 'Mojolicious (Perl)')
   ->content_is('Secret!');
 
+subtest 'One-time hook does not affect other hooks' => sub {
+  my $app = Mojolicious->new;
+  my @hooks;
+  $app->plugins->once(custom_hook => sub { push @hooks, 'once' });
+  $app->hook(custom_hook => sub { push @hooks, 'first' });
+  $app->hook(custom_hook => sub { push @hooks, 'second' });
+  $app->plugins->emit_hook('custom_hook');
+  is_deeply \@hooks, ['once', 'first', 'second'], 'right hooks';
+  $app->plugins->emit_hook('custom_hook');
+  is_deeply \@hooks, ['once', 'first', 'second', 'first', 'second'], 'right hooks';
+};
+
 subtest 'Override deployment plugins' => sub {
   my $t = Test::Mojo->new('SingleFileTestApp',
     {plugins => [{'MojoliciousTest::Plugin::DeploymentPlugin' => {name => 'override_helper'}}]});

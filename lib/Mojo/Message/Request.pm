@@ -6,8 +6,9 @@ use Mojo::Cookie::Request;
 use Mojo::Util qw(b64_encode b64_decode sha1_sum url_unescape);
 use Mojo::URL;
 
-has env    => sub { {} };
-has method => 'GET';
+has env         => sub { {} };
+has max_cookies => sub { $ENV{MOJO_MAX_COOKIES} || 1000 };
+has method      => 'GET';
 has [qw(proxy reverse_proxy)];
 has request_id => sub {
   state $seed    = $$ . time . rand;
@@ -19,6 +20,7 @@ has request_id => sub {
 has trusted_proxies => sub { [] };
 has url             => sub { Mojo::URL->new };
 has via_proxy       => 1;
+has with_jar        => 1;
 
 sub clone {
   my $self = shift;
@@ -35,12 +37,17 @@ sub clone {
 sub cookies {
   my $self = shift;
 
-  # Parse cookies
+  # Parse cookies (and check number of cookies)
   my $headers = $self->headers;
-  return [map { @{Mojo::Cookie::Request->parse($_)} } $headers->cookie] unless @_;
+  my $cookie  = join '; ', @{$headers->every_header('Cookie')};
+  unless (@_) {
+    return Mojo::Cookie::Request->parse($cookie) if ($cookie =~ tr/;//) < $self->max_cookies;
+    $self->_limit('Maximum number of cookies exceeded');
+    return [];
+  }
 
   # Add cookies
-  my @cookies = map { ref $_ eq 'HASH' ? Mojo::Cookie::Request->new($_) : $_ } $headers->cookie || (), @_;
+  my @cookies = map { ref $_ eq 'HASH' ? Mojo::Cookie::Request->new($_) : $_ } $cookie || (), @_;
   $headers->cookie(join '; ', @cookies);
 
   return $self;
@@ -51,11 +58,11 @@ sub every_param { shift->params->every_param(@_) }
 sub extract_start_line {
   my ($self, $bufref) = @_;
 
-  # Ignore any leading empty lines
-  return undef unless $$bufref =~ s/^\s*(.*?)\x0d?\x0a//;
+  return undef unless $$bufref =~ s/^(.*?)\x0d?\x0a//;
 
   # We have a (hopefully) full request-line
-  return !$self->error({message => 'Bad request start-line'}) unless $1 =~ /^(\S+)\s+(\S+)\s+HTTP\/(\d\.\d)$/;
+  ++$self->{bad} and return !$self->error({message => 'Bad request start-line'})
+    unless $1 =~ /^(\S+)\s+(\S+)\s+HTTP\/(\d\.\d)$/;
   my $url    = $self->method($1)->version($3)->url;
   my $target = $2;
   return !!$url->host_port($target)              if $1 eq 'CONNECT';
@@ -65,10 +72,14 @@ sub extract_start_line {
 
 sub fix_headers {
   my $self = shift;
-  $self->{fix} ? return $self : $self->SUPER::fix_headers(@_);
+  return $self if $self->{fix};
+
+  # Headers might have been copied from another request with different content
+  my $headers = $self->headers;
+  unless ($self->content->is_dynamic) { $headers->remove($_) for qw(Content-Length Transfer-Encoding) }
+  $self->SUPER::fix_headers(@_);
 
   # Empty
-  my $headers = $self->headers;
   $headers->remove('Content-Length') if ($headers->content_length // '') eq '0' && $self->method eq 'GET';
 
   # Host
@@ -124,12 +135,17 @@ sub parse {
   # Check if we can fix things that require all headers
   return $self unless $self->is_finished;
 
-  # Invalid headers (including trailing headers) and ambiguous framing
-  my $headers = $self->headers;
+  # Invalid headers and ambiguous framing
+  my ($headers, $content) = ($self->headers, $self->content);
+  $self->{bad} = 1 if $headers->{invalid} || $content->{ambiguous};
   unless ($self->{error}) {
     $self->error({message => 'Bad request header'})  if $headers->{invalid};
-    $self->error({message => 'Bad request framing'}) if $self->content->{ambiguous};
+    $self->error({message => 'Bad request framing'}) if $content->{ambiguous};
   }
+
+  # Requests with errors are only safe to handle if all of their headers could be parsed
+  $self->{bad} = 1
+    if $self->{error} && ($headers->is_limit_exceeded || !($content->is_parsing_body || $content->is_finished));
 
   # Base URL
   my $base = $self->url->base;
@@ -294,6 +310,16 @@ Direct access to the C<CGI> or C<PSGI> environment hash if available.
   # Check PSGI version
   my $version = $req->env->{'psgi.version'};
 
+=head2 max_cookies
+
+  my $max = $req->max_cookies;
+  $req    = $req->max_cookies(100);
+
+Maximum number of cookies to parse from the C<Cookie> header, defaults to the value of the C<MOJO_MAX_COOKIES>
+environment variable or C<1000>. The limit applies whenever L</"cookies"> is used to parse cookies, for requests that
+have been received as well as for requests that are about to be sent. Note that this attribute is B<EXPERIMENTAL> and
+might change without warning!
+
 =head2 method
 
   my $method = $req->method;
@@ -347,6 +373,14 @@ HTTP request URL, defaults to a L<Mojo::URL> object.
   $req     = $req->via_proxy($bool);
 
 Request can be performed through a proxy server.
+
+=head2 with_jar
+
+  my $bool = $req->with_jar;
+  $req     = $req->with_jar($bool);
+
+Request can use the cookie jar of the user agent, defaults to a true value. Note that this attribute is
+B<EXPERIMENTAL> and might change without warning!
 
 =head1 METHODS
 

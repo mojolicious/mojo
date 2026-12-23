@@ -117,8 +117,11 @@ sub parse {
 sub remove {
   my ($self, $name) = @_;
   my $pairs = $self->pairs;
-  my $i     = 0;
-  $pairs->[$i] eq $name ? splice @$pairs, $i, 2 : ($i += 2) while $i < @$pairs;
+  my @new;
+  for (my $i = 0; $i < @$pairs; $i += 2) {
+    push @new, @$pairs[$i, $i + 1] if $pairs->[$i] ne $name;
+  }
+  @$pairs = @new;
   return $self;
 }
 

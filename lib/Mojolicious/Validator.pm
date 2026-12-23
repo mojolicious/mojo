@@ -32,7 +32,8 @@ sub new {
 
 sub validation { Mojolicious::Validator::Validation->new(validator => shift) }
 
-sub _comma_separated { defined $_[2] ? split(/\s*,\s*/, $_[2], -1) : undef }
+# Only try to match whitespace from where it starts, or it takes quadratic time
+sub _comma_separated { defined $_[2] ? split(/(?:(?<!\s)\s+)?+,\s*/, $_[2], -1) : undef }
 
 sub _equal_to {
   my ($v, $name, $value, $to) = @_;
@@ -50,7 +51,7 @@ sub _not_empty { length $_[2] ? $_[2] : () }
 
 sub _num {
   my ($v, $name, $value, $min, $max) = @_;
-  return 1 if $value !~ /^-?[0-9]+$/;
+  return 1 if $value !~ /^-?[0-9]+\z/;
   return defined $min && $min > $value || defined $max && $max < $value;
 }
 

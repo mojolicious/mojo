@@ -7,7 +7,7 @@ BEGIN {
 
 use Test::More;
 use IO::Socket::INET;
-use Mojo::File qw(curfile path);
+use Mojo::File qw(curfile path tempfile);
 use Mojo::IOLoop;
 use Mojo::Promise;
 use Mojo::Log;
@@ -319,6 +319,215 @@ subtest 'Pipelined with invalid header' => sub {
   my @responses = $buffer =~ /(HTTP\/1\.1 \d+)/g;
   is scalar @responses, 1, 'one response';
   like $buffer, qr/Connection: close/, 'connection has been closed';
+};
+
+subtest 'Pipelined with chunked HTTP/1.0 request' => sub {
+  my $daemon = Mojo::Server::Daemon->new({listen => ['http://127.0.0.1'], silent => 1});
+  my $port   = $daemon->start->ports->[0];
+  my @requests;
+  $daemon->on(request => sub { my $req = pop->req; push @requests, [$req->url->path->to_string, $req->body] });
+  my $closed;
+  Mojo::IOLoop->client(
+    {port => $port} => sub {
+      my ($loop, $err, $stream) = @_;
+      $stream->on(close => sub { $closed++; Mojo::IOLoop->stop });
+      $stream->write(
+            "POST /pipeline1/ HTTP/1.0\x0d\x0aConnection: keep-alive\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a"
+          . "3\x0d\x0aabc\x0d\x0a0\x0d\x0a\x0d\x0aGET /pipeline2/ HTTP/1.1\x0d\x0a\x0d\x0a");
+    }
+  );
+  my $timer = Mojo::IOLoop->timer(3 => sub { Mojo::IOLoop->stop });
+  Mojo::IOLoop->start;
+  Mojo::IOLoop->remove($timer);
+  is_deeply \@requests, [['/pipeline1/', 'abc']], 'one request';
+  ok $closed, 'connection has been closed';
+};
+
+subtest 'Chunked HTTP/1.0 response' => sub {
+  my $tx = Mojo::Transaction::HTTP->new;
+  $tx->res->parse("HTTP/1.0 200 OK\x0d\x0aConnection: keep-alive\x0d\x0aContent-Length: 3\x0d\x0a\x0d\x0aabc");
+  ok $tx->keep_alive, 'will be kept alive';
+
+  $tx = Mojo::Transaction::HTTP->new;
+  $tx->res->parse("HTTP/1.0 200 OK\x0d\x0aConnection: keep-alive\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  ok !$tx->keep_alive, 'will not be kept alive';
+  $tx->res->parse("3\x0d\x0aabc\x0d\x0a0\x0d\x0a\x0d\x0a");
+  ok $tx->res->is_finished, 'response is finished';
+  is $tx->res->body, 'abc', 'right content';
+  ok !$tx->keep_alive, 'will not be kept alive';
+};
+
+subtest 'Empty lines between requests' => sub {
+  my $daemon = Mojo::Server::Daemon->new({listen => ['http://127.0.0.1'], silent => 1});
+  my $port   = $daemon->start->ports->[0];
+  my $buffer = '';
+  Mojo::IOLoop->client(
+    {port => $port} => sub {
+      my ($loop, $err, $stream) = @_;
+      $stream->on(read  => sub { $buffer .= pop });
+      $stream->on(close => sub { Mojo::IOLoop->stop });
+      $stream->write("GET /1 HTTP/1.1\x0d\x0a\x0d\x0a");
+      Mojo::IOLoop->timer(0.25 => sub { $stream->write("\x0d\x0a") });
+      Mojo::IOLoop->timer(0.5  => sub { $stream->write("GET /2 HTTP/1.1\x0d\x0aConnection: close\x0d\x0a\x0d\x0a") });
+    }
+  );
+  Mojo::IOLoop->start;
+  my @responses = $buffer =~ /(HTTP\/1\.1 \d+)/g;
+  is_deeply \@responses, ['HTTP/1.1 200', 'HTTP/1.1 200'], 'two successful responses';
+};
+
+subtest 'Bad requests' => sub {
+  my $daemon = Mojo::Server::Daemon->new({listen => ['http://127.0.0.1'], silent => 1});
+  $daemon->app->max_request_size(1024);
+  my $port = $daemon->start->ports->[0];
+  my @requests;
+  $daemon->on(request => sub { push @requests, pop->req->url->path->to_string });
+  my $request = sub {
+    my $request = shift;
+    my $buffer  = '';
+    Mojo::IOLoop->client(
+      {port => $port} => sub {
+        my ($loop, $err, $stream) = @_;
+        $stream->on(read  => sub { $buffer .= pop });
+        $stream->on(close => sub { Mojo::IOLoop->stop });
+        $stream->write($request);
+      }
+    );
+    Mojo::IOLoop->start;
+    return $buffer;
+  };
+
+  subtest 'Too many headers' => sub {
+    my $buffer = $request->("GET /headers HTTP/1.1\x0d\x0a" . ("X-Test: 1\x0d\x0a" x 100) . "\x0d\x0a");
+    like $buffer, qr/^HTTP\/1\.1 400 Bad Request/, 'right status';
+    like $buffer, qr/Connection: close/,           'connection has been closed';
+    is_deeply \@requests, [], 'application has not been reached';
+  };
+
+  subtest 'Invalid header' => sub {
+    my $buffer = $request->("GET /invalid HTTP/1.1\x0d\x0a \x0d\x0a");
+    like $buffer, qr/^HTTP\/1\.1 400 Bad Request/, 'right status';
+    like $buffer, qr/Connection: close/,           'connection has been closed';
+    is_deeply \@requests, [], 'application has not been reached';
+  };
+
+  subtest 'Ambiguous framing' => sub {
+    my $buffer
+      = $request->("POST /framing HTTP/1.1\x0d\x0aContent-Length: 1\x0d\x0aContent-Length: 2\x0d\x0a\x0d\x0aab");
+    like $buffer, qr/^HTTP\/1\.1 400 Bad Request/, 'right status';
+    like $buffer, qr/Connection: close/,           'connection has been closed';
+    is_deeply \@requests, [], 'application has not been reached';
+  };
+
+  subtest 'Invalid start-line' => sub {
+    my $buffer = $request->("GET /start-line\x0d\x0a\x0d\x0a");
+    like $buffer, qr/^HTTP\/1\.1 400 Bad Request/, 'right status';
+    like $buffer, qr/Connection: close/,           'connection has been closed';
+    is_deeply \@requests, [], 'application has not been reached';
+  };
+
+  subtest 'Start-line too long' => sub {
+    my $buffer = $request->("GET /@{['a' x 8192]} HTTP/1.1\x0d\x0a\x0d\x0a");
+    like $buffer, qr/^HTTP\/1\.1 400 Bad Request/, 'right status';
+    like $buffer, qr/Connection: close/,           'connection has been closed';
+    is_deeply \@requests, [], 'application has not been reached';
+  };
+
+  subtest 'Body too large with invalid header' => sub {
+    my $buffer
+      = $request->("POST /invalid HTTP/1.1\x0d\x0a \x0d\x0aContent-Length: 2048\x0d\x0a\x0d\x0a" . ('a' x 2048));
+    like $buffer, qr/^HTTP\/1\.1 400 Bad Request/, 'right status';
+    like $buffer, qr/Connection: close/,           'connection has been closed';
+    is_deeply \@requests, [], 'application has not been reached';
+  };
+
+  subtest 'Body too large with ambiguous framing' => sub {
+    my $head   = "POST /framing HTTP/1.1\x0d\x0aContent-Length: 2048\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a";
+    my $buffer = $request->("${head}800\x0d\x0a" . ('a' x 2048));
+    like $buffer, qr/^HTTP\/1\.1 400 Bad Request/, 'right status';
+    like $buffer, qr/Connection: close/,           'connection has been closed';
+    is_deeply \@requests, [], 'application has not been reached';
+  };
+
+  subtest 'Custom error' => sub {
+    $daemon->app->hook(
+      after_build_tx => sub {
+        my $tx = shift;
+        $tx->req->content->on(body => sub { $tx->req->error({message => 'Custom error'}) });
+      }
+    );
+    my $buffer = $request->("GET /custom HTTP/1.1\x0d\x0a\x0d\x0a");
+    like $buffer, qr/^HTTP\/1\.1 200 OK/, 'right status';
+    like $buffer, qr/Connection: close/,  'connection has been closed';
+    is_deeply \@requests, ['/custom'], 'application has been reached';
+    @requests = ();
+  };
+
+  subtest 'Body too large' => sub {
+    my $buffer = $request->("POST /body HTTP/1.1\x0d\x0aContent-Length: 2048\x0d\x0a\x0d\x0a" . ('a' x 2048));
+    like $buffer, qr/^HTTP\/1\.1 200 OK/, 'right status';
+    like $buffer, qr/Connection: close/,  'connection has been closed';
+    is_deeply \@requests, ['/body'], 'application has been reached';
+  };
+};
+
+subtest 'Body does not match "Content-Length"' => sub {
+  my $file = tempfile;
+  my $app  = Mojolicious->new;
+  $app->log->level('fatal');
+  my $change;
+  $app->routes->get(
+    '/file' => sub {
+      my $c = shift;
+      $c->reply->file($file->spew('a' x 300000));
+      $c->res->on(progress => sub { $change->() if $_[1] eq 'body' && $_[2] == 131072 });
+    }
+  );
+  $app->routes->get(
+    '/dynamic' => sub {
+      my $c = shift;
+      $c->res->headers->content_length(5);
+      $c->write($c->param('body') => sub { shift->finish });
+    }
+  );
+  my $daemon = Mojo::Server::Daemon->new(app => $app, listen => ['http://127.0.0.1'], silent => 1)->start;
+  my $port   = $daemon->ports->[0];
+  my $get    = sub {
+    my $path   = shift;
+    my $buffer = '';
+    my $next   = "GET /next HTTP/1.1\x0d\x0aConnection: close\x0d\x0a\x0d\x0a";
+    Mojo::IOLoop->client(
+      {port => $port} => sub {
+        my ($loop, $err, $stream) = @_;
+        $stream->on(read  => sub { $buffer .= pop });
+        $stream->on(close => sub { Mojo::IOLoop->stop });
+        $stream->write("GET $path HTTP/1.1\x0d\x0a\x0d\x0a$next");
+      }
+    );
+    Mojo::IOLoop->start;
+    my ($body) = $buffer =~ /\x0d\x0a\x0d\x0a(.*?)(?=HTTP\/|\z)/s;
+    return ($body, $buffer =~ /404 Not Found/ ? 1 : 0);
+  };
+
+  subtest 'File is growing' => sub {
+    $change = sub { $file->spew('a' x 300000 . 'b' x 100) };
+    my ($body, $next) = $get->('/file');
+    ok $body eq 'a' x 300000, 'right content';
+    ok $next,                 'connection has been kept alive';
+  };
+
+  subtest 'File is shrinking' => sub {
+    $change = sub { truncate "$file", 200000 };
+    my ($body, $next) = $get->('/file');
+    ok $body eq 'a' x 200000, 'right content';
+    ok !$next,                'connection has been closed';
+  };
+
+  subtest 'Dynamic content' => sub {
+    is_deeply [$get->('/dynamic?body=Hello')],  ['Hello', 1], 'right content and connection has been kept alive';
+    is_deeply [$get->('/dynamic?body=Hello!')], ['Hello', 1], 'right content and connection has been kept alive';
+    is_deeply [$get->('/dynamic?body=Hell')],   ['Hell',  0], 'right content and connection has been closed';
+  };
 };
 
 subtest 'Throttling' => sub {

@@ -118,14 +118,6 @@ subtest 'Parse broken HTTP 1.1 message with invalid header' => sub {
     is $req->error->{message}, 'Bad request header', 'right error';
   };
 
-  subtest 'Missing colon in trailing headers' => sub {
-    my $req = Mojo::Message::Request->new;
-    $req->parse("POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a");
-    $req->parse("5\x0d\x0aHello\x0d\x0a0\x0d\x0aFoo\x0d\x0a\x0d\x0a");
-    ok $req->is_finished, 'request is finished';
-    is $req->error->{message}, 'Bad request header', 'right error';
-  };
-
   subtest 'Bare carriage return' => sub {
     my $req = Mojo::Message::Request->new;
     $req->parse("POST / HTTP/1.1\x0d\x0aFoo: a\x0dContent-Length: 5\x0d\x0a\x0d\x0aHello");
@@ -188,6 +180,16 @@ subtest 'Parse broken HTTP 1.1 message with invalid Transfer-Encoding' => sub {
     is $req->error->{message}, 'Bad request framing', 'right error';
   };
 
+  subtest 'Unsupported whitespace' => sub {
+    for my $value ("\x0bchunked", "\x0cchunked", "\x85chunked", "\xa0chunked", "chunked\x0b", "chunked\xa0") {
+      my $req = Mojo::Message::Request->new;
+      $req->parse(
+        "POST / HTTP/1.1\x0d\x0aTransfer-Encoding: $value\x0d\x0a\x0d\x0a5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a");
+      ok $req->is_finished, 'request is finished';
+      is $req->error->{message}, 'Bad request framing', 'right error';
+    }
+  };
+
   subtest 'With Content-Length' => sub {
     my $req = Mojo::Message::Request->new;
     $req->parse("POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0aContent-Length: 30\x0d\x0a\x0d\x0a");
@@ -216,6 +218,62 @@ subtest 'Parse broken HTTP 1.1 message with invalid Transfer-Encoding' => sub {
     ok !$req->error,      'no error';
     is $req->body, 'Hello', 'right content';
   };
+};
+
+subtest 'Parse broken HTTP 1.1 message with invalid chunks' => sub {
+  my $head = "POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a";
+  my $next = "GET /foo HTTP/1.1\x0d\x0a\x0d\x0a";
+
+  subtest 'Invalid' => sub {
+    my %tests = (
+      'hexadecimal prefix'  => "0xA\x0d\x0a\x0d\x0a",
+      'not hexadecimal'     => "Hello\x0d\x0a",
+      'size too large'      => "10000000000000005\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a",
+      'garbage after size'  => "5 a\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a",
+      'solitary LF'         => "5;a\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a",
+      'LF after data'       => "5\x0d\x0aHello\x0a0\x0d\x0a\x0d\x0a",
+      'nothing after data'  => "5\x0d\x0aHello0\x0d\x0a\x0d\x0a",
+      'CR in extension'     => "5;a\x0db\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a",
+      'empty line at start' => "\x0d\x0a5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a",
+    );
+    for my $name (sort keys %tests) {
+      my $req = Mojo::Message::Request->new->parse("$head$tests{$name}$next");
+      ok $req->is_finished, "request is finished ($name)";
+      is $req->error->{message}, 'Bad request framing', "right error ($name)";
+    }
+  };
+
+  subtest 'Valid' => sub {
+    my $body
+      = "5\x0d\x0aHello\x0d\x0a00A;foo=\"bar\"\x0d\x0a0123456789\x0d\x0a1 ;foo\x0d\x0a!\x0d\x0a0\x0d\x0a\x0d\x0a";
+    my $req = Mojo::Message::Request->new->parse("$head$body$next");
+    ok $req->is_finished, 'request is finished';
+    is $req->error,              undef,              'no error';
+    is $req->body,               'Hello0123456789!', 'right content';
+    is $req->content->leftovers, $next,              'right leftovers';
+
+    $req = Mojo::Message::Request->new;
+    $req->parse($_) for split //, "$head$body";
+    ok $req->is_finished, 'request is finished';
+    is $req->error, undef,              'no error';
+    is $req->body,  'Hello0123456789!', 'right content';
+  };
+};
+
+subtest 'Parse HTTP 1.1 request with leading empty lines' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("\x0d\x0a");
+  ok !$req->is_finished, 'request is not finished';
+  ok !$req->error,       'no error';
+  $req->parse("\x0d\x0a\x0a");
+  ok !$req->is_finished, 'request is not finished';
+  ok !$req->error,       'no error';
+  $req->parse("GET /foo HTTP/1.1\x0d\x0aHost: example.com\x0d\x0a\x0d\x0a");
+  ok $req->is_finished, 'request is finished';
+  ok !$req->error,      'no error';
+  is $req->method,        'GET',         'right method';
+  is $req->url,           '/foo',        'right URL';
+  is $req->headers->host, 'example.com', 'right "Host" value';
 };
 
 subtest 'Parse pipelined HTTP 1.1 chunked messages with "Content-Length" trailing header' => sub {
@@ -270,6 +328,14 @@ subtest 'Parse broken HTTP 1.1 message with start-line exceeding line limit (alt
   is $req->url,              '',                                 'no URL';
   is $req->cookie('a'),      undef,                              'no value';
   is $req->body,             '',                                 'no content';
+};
+
+subtest 'Parse broken HTTP 1.1 message with start-line exceeding line limit (leading empty lines)' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("\x0d\x0a\x0d\x0aGET /@{['abcd' x 131072]} HTTP/1.1\x0d\x0a\x0d\x0a");
+  ok $req->is_finished, 'request is finished';
+  is $req->error->{message}, 'Maximum start-line size exceeded', 'right error';
+  ok $req->is_limit_exceeded, 'limit is exceeded';
 };
 
 subtest 'Parse pipelined HTTP 1.1 messages exceeding leftover limit' => sub {
@@ -349,7 +415,8 @@ subtest 'Parse HTTP 1.1 multipart request exceeding part limit' => sub {
     $req->parse("Content-Length: @{[length $body]}\x0d\x0a\x0d\x0a$body");
     ok $req->is_finished,       'request is finished';
     ok $req->is_limit_exceeded, 'limit is exceeded';
-    is $req->error->{message}, 'Maximum number of parts exceeded', 'right error';
+    is $req->error->{message},         'Maximum number of parts exceeded', 'right error';
+    is scalar @{$req->content->parts}, 3,                                  'no unnecessary parts';
   };
 
   subtest 'Nested multipart content shares the limit' => sub {
@@ -362,6 +429,51 @@ subtest 'Parse HTTP 1.1 multipart request exceeding part limit' => sub {
     ok $req->is_limit_exceeded, 'limit is exceeded';
     is $req->error->{message}, 'Maximum number of parts exceeded', 'right error';
   };
+};
+
+subtest 'Parse HTTP 1.1 multipart request with part exceeding limits' => sub {
+  my $head = "POST / HTTP/1.1\x0d\x0aContent-Length: 1000\x0d\x0aContent-Type: multipart/form-data; boundary=x\x0d\x0a";
+
+  subtest 'Buffer size' => sub {
+    local $ENV{MOJO_MAX_BUFFER_SIZE} = 50;
+    my $req = Mojo::Message::Request->new;
+    $req->parse("$head\x0d\x0a--x\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+    ok !$req->is_finished, 'request is not finished';
+    $req->parse('a' x 100);
+    ok $req->is_finished,       'request is finished';
+    ok $req->is_limit_exceeded, 'limit is exceeded';
+    is $req->error->{message}, 'Maximum buffer size exceeded', 'right error';
+  };
+
+  subtest 'Number of header lines' => sub {
+    local $ENV{MOJO_MAX_LINES} = 5;
+    my $req = Mojo::Message::Request->new;
+    $req->parse("$head\x0d\x0a--x\x0d\x0a" . "A: a\x0d\x0a" x 10);
+    ok $req->is_finished,       'request is finished';
+    ok $req->is_limit_exceeded, 'limit is exceeded';
+    is $req->error->{message}, 'Maximum header size exceeded', 'right error';
+  };
+};
+
+subtest 'Parse HTTP 1.1 multipart request with deeply nested content' => sub {
+  my $req  = Mojo::Message::Request->new;
+  my $body = join '',
+    map {"--b$_-\x0d\x0aContent-Type: multipart/mixed; boundary=b@{[$_ + 1]}-\x0d\x0a\x0d\x0a"} 1 .. 20;
+  $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: multipart/mixed; boundary=b1-\x0d\x0a");
+  $req->parse("Content-Length: 10000\x0d\x0a\x0d\x0a$body@{['a' x 1000]}");
+  my ($content, $depth) = ($req->content, 0);
+  ($content, $depth) = ($content->parts->[-1], $depth + 1) while $content->is_multipart;
+  is $depth,      10,    'right depth';
+  is $req->error, undef, 'no error';
+  like $content->asset->slurp, qr/^--b11-\x0d\x0a/, 'right content';
+};
+
+subtest 'Parse HTTP 1.1 request with event stream' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: text/event-stream\x0d\x0aContent-Length: 11\x0d\x0a\x0d\x0a");
+  $req->parse("data: One\x0a\x0a");
+  ok $req->is_finished, 'request is finished';
+  is $req->body, "data: One\x0a\x0a", 'right content';
 };
 
 subtest 'Parse HTTP 1.1 urlencoded request exceeding parameter limit' => sub {
@@ -386,6 +498,44 @@ subtest 'Parse HTTP 1.1 urlencoded request exceeding parameter limit' => sub {
     ok $req->is_limit_exceeded, 'limit is exceeded';
     is $req->error->{message}, 'Maximum number of parameters exceeded', 'right error';
     is $req->param('a'),       undef,                                   'no value';
+  };
+};
+
+subtest 'Parse HTTP 1.1 request exceeding cookie limit' => sub {
+  local $ENV{MOJO_MAX_COOKIES} = 3;
+
+  subtest 'Within limit' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("GET / HTTP/1.1\x0d\x0aCookie: a=1; b=2; c=3\x0d\x0a\x0d\x0a");
+    ok $req->is_finished, 'request is finished';
+    is_deeply [map { $_->name } @{$req->cookies}], [qw(a b c)], 'right names';
+    ok !$req->is_limit_exceeded, 'limit is not exceeded';
+    is $req->error, undef, 'no error';
+  };
+
+  subtest 'Exceeding limit' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("GET / HTTP/1.1\x0d\x0aCookie: a=1; b=2\x0d\x0aCookie: c=3; d=4\x0d\x0a\x0d\x0a");
+    ok $req->is_finished, 'request is finished';
+    is $req->error, undef, 'no error';
+    is_deeply $req->cookies, [], 'no cookies';
+    ok $req->is_limit_exceeded, 'limit is exceeded';
+    is $req->error->{message}, 'Maximum number of cookies exceeded', 'right error';
+    is $req->cookie('a'),      undef,                                'no cookie';
+  };
+
+  subtest 'Multiple headers' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("GET / HTTP/1.1\x0d\x0aCookie: a=1; b=2, 3\x0d\x0aCookie: c=4\x0d\x0a\x0d\x0a");
+    is_deeply [map { $_->name, $_->value } @{$req->cookies}], ['a', 1, 'b', '2, 3', 'c', 4], 'right cookies';
+    is $req->error, undef, 'no error';
+  };
+
+  subtest 'Repeated separators' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("GET / HTTP/1.1\x0d\x0aCookie: a=1;   b=2 ; c=3\x0d\x0a\x0d\x0a");
+    is_deeply [map { $_->name } @{$req->cookies}], [qw(a b c)], 'right names';
+    is $req->error, undef, 'no error';
   };
 };
 
@@ -663,14 +813,14 @@ subtest 'Parse full HTTP 1.0 request (no scheme and empty elements in path)' => 
   $req->parse("plain\x0d\x0aContent-Length: 27\x0d\x0a\x0d\x0aHell");
   $req->parse("o World!\n1234\nlalalala\n");
   ok $req->is_finished, 'request is finished';
-  is $req->method,                  'GET',                        'right method';
-  is $req->version,                 '1.0',                        'right version';
-  is $req->url->host,               undef,                        'no host';
-  is $req->url->path,               '//foo/bar//baz.html',        'right path';
-  is $req->url,                     '//foo/bar//baz.html?foo=13', 'right URL';
-  is $req->headers->content_type,   'text/plain',                 'right "Content-Type" value';
-  is $req->headers->content_length, 27,                           'right "Content-Length" value';
-  is $req->headers->host,           undef,                        '"Host" value is not defined';
+  is $req->method,                  'GET',                          'right method';
+  is $req->version,                 '1.0',                          'right version';
+  is $req->url->host,               undef,                          'no host';
+  is $req->url->path,               '//foo/bar//baz.html',          'right path';
+  is $req->url,                     '/.//foo/bar//baz.html?foo=13', 'right URL';
+  is $req->headers->content_type,   'text/plain',                   'right "Content-Type" value';
+  is $req->headers->content_length, 27,                             'right "Content-Length" value';
+  is $req->headers->host,           undef,                          '"Host" value is not defined';
 
   $req->fix_headers;
   is $req->url->host,     undef, 'still no URL host';
@@ -858,8 +1008,8 @@ subtest 'Parse HTTP 1.1 chunked request with trailing headers' => sub {
   is $req->url,                           '/foo/bar/baz.html?foo=13&bar=23', 'right URL';
   is $req->query_params,                  'foo=13&bar=23',                   'right parameters';
   is $req->headers->content_type,         'text/plain',                      'right "Content-Type" value';
-  is $req->headers->header('X-Trailer1'), 'test',                            'right "X-Trailer1" value';
-  is $req->headers->header('X-Trailer2'), '123',                             'right "X-Trailer2" value';
+  is $req->headers->header('X-Trailer1'), undef,                             'no "X-Trailer1" value';
+  is $req->headers->header('X-Trailer2'), undef,                             'no "X-Trailer2" value';
   is $req->headers->content_length,       13,                                'right "Content-Length" value';
   is $req->content->asset->size,          13,                                'right size';
   is $req->content->asset->slurp,         'abcdabcdefghi',                   'right content';
@@ -883,7 +1033,7 @@ subtest 'Parse HTTP 1.1 chunked request with trailing headers (different variati
   is $req->query_params, 'foo=13&bar=23',                   'right parameters';
   ok !defined $req->headers->transfer_encoding, 'no "Transfer-Encoding" value';
   is $req->headers->content_type,        'text/plain',    'right "Content-Type" value';
-  is $req->headers->header('X-Trailer'), '777',           'right "X-Trailer" value';
+  is $req->headers->header('X-Trailer'), undef,           'no "X-Trailer" value';
   is $req->headers->content_length,      13,              'right "Content-Length" value';
   is $req->content->asset->size,         13,              'right size';
   is $req->content->asset->slurp,        'abcdabcdefghi', 'right content';
@@ -906,8 +1056,8 @@ subtest 'Parse HTTP 1.1 chunked request with trailing headers (different variati
   is $req->url,                           '/foo/bar/baz.html?foo=13&bar=23', 'right URL';
   is $req->query_params,                  'foo=13&bar=23',                   'right parameters';
   is $req->headers->content_type,         'text/plain',                      'right "Content-Type" value';
-  is $req->headers->header('X-Trailer1'), 'test',                            'right "X-Trailer1" value';
-  is $req->headers->header('X-Trailer2'), '123',                             'right "X-Trailer2" value';
+  is $req->headers->header('X-Trailer1'), undef,                             'no "X-Trailer1" value';
+  is $req->headers->header('X-Trailer2'), undef,                             'no "X-Trailer2" value';
   is $req->headers->content_length,       13,                                'right "Content-Length" value';
   is $req->content->asset->size,          13,                                'right size';
   is $req->content->asset->slurp,         'abcdabcdefghi',                   'right content';
@@ -929,11 +1079,53 @@ subtest 'Parse HTTP 1.1 chunked request with trailing headers (no Trailer header
   is $req->url,                           '/foo/bar/baz.html?foo=13&bar=23', 'right URL';
   is $req->query_params,                  'foo=13&bar=23',                   'right parameters';
   is $req->headers->content_type,         'text/plain',                      'right "Content-Type" value';
-  is $req->headers->header('X-Trailer1'), 'test',                            'right "X-Trailer1" value';
-  is $req->headers->header('X-Trailer2'), '123',                             'right "X-Trailer2" value';
+  is $req->headers->header('X-Trailer1'), undef,                             'no "X-Trailer1" value';
+  is $req->headers->header('X-Trailer2'), undef,                             'no "X-Trailer2" value';
   is $req->headers->content_length,       13,                                'right "Content-Length" value';
   is $req->content->asset->size,          13,                                'right size';
   is $req->content->asset->slurp,         'abcdabcdefghi',                   'right content';
+};
+
+subtest 'Parse HTTP 1.1 chunked request with trailing headers (existing header)' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("POST / HTTP/1.1\x0d\x0a");
+  $req->parse("X-Forwarded-For: 192.168.2.1\x0d\x0a");
+  $req->parse("Transfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  $req->parse("4\x0d\x0a");
+  $req->parse("abcd\x0d\x0a");
+  $req->parse("0\x0d\x0aX-Forwarded-For: 127.0.0.1\x0d\x0aX-Trailer: test\x0d\x0a\x0d\x0a");
+  ok $req->is_finished, 'request is finished';
+  ok !$req->error,      'no error';
+  is $req->headers->header('X-Forwarded-For'), '192.168.2.1', 'right "X-Forwarded-For" value';
+  is $req->headers->header('X-Trailer'),       undef,         'no "X-Trailer" value';
+  is $req->body,                               'abcd',        'right content';
+};
+
+subtest 'Parse HTTP 1.1 chunked request with many trailing headers' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  $req->parse("4\x0d\x0aabcd\x0d\x0a0\x0d\x0a" . ("X-Trailer: test\x0d\x0a" x 5000) . "broken\x0d");
+  ok !$req->is_finished, 'request is not finished';
+  $req->parse("\x0a\x0d");
+  ok !$req->is_finished, 'request is not finished';
+  $req->parse("\x0aGET / HTTP/1.1\x0d\x0a\x0d\x0a");
+  ok $req->is_finished, 'request is finished';
+  ok !$req->error,      'no error';
+  is $req->headers->header('X-Trailer'), undef,                            'no "X-Trailer" value';
+  is $req->headers->content_length,      4,                                'right "Content-Length" value';
+  is $req->body,                         'abcd',                           'right content';
+  is $req->content->leftovers,           "GET / HTTP/1.1\x0d\x0a\x0d\x0a", 'right leftovers';
+};
+
+subtest 'Parse HTTP 1.1 chunked request with trailing header exceeding buffer limit' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->parse("POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a");
+  $req->parse("4\x0d\x0aabcd\x0d\x0a0\x0d\x0aX-Trailer: ");
+  ok !$req->is_finished, 'request is not finished';
+  $req->parse('a' x 131072) for 1 .. 3;
+  ok $req->is_finished, 'request is finished';
+  is $req->error->{message}, 'Maximum buffer size exceeded', 'right error';
+  ok $req->is_limit_exceeded, 'limit is exceeded';
 };
 
 subtest 'Parse HTTP 1.1 multipart request' => sub {
@@ -1874,6 +2066,17 @@ subtest 'Build HTTP 1.1 chunked request' => sub {
   is $req->body,                       "hello world!hello world2!\n\n", 'right content';
 };
 
+subtest 'Build HTTP 1.1 chunked request (no content)' => sub {
+  my $req = Mojo::Message::Request->new;
+  $req->method('POST');
+  $req->url->parse('http://127.0.0.1');
+  $req->content->write_chunk('');
+  $req = Mojo::Message::Request->new->parse($req->to_string);
+  ok $req->is_finished, 'request is finished';
+  is $req->error, undef, 'no error';
+  is $req->body,  '',    'no content';
+};
+
 subtest 'Build full HTTP 1.1 request with cookies' => sub {
   my $req = Mojo::Message::Request->new;
   $req->method('GET');
@@ -2023,6 +2226,7 @@ subtest 'Parse and clone multipart/form-data request (changing size)' => sub {
 subtest 'Parse multipart/form-data request with charset' => sub {
   my $req = Mojo::Message::Request->new;
   is $req->default_charset, 'UTF-8', 'default charset is UTF-8';
+  $req->default_charset('Shift_JIS');
   my $yatta      = 'やった';
   my $yatta_sjis = encode 'Shift_JIS', $yatta;
   my $multipart
@@ -2043,6 +2247,32 @@ subtest 'Parse multipart/form-data request with charset' => sub {
   is $req->url,                               '/example/yatta', 'right URL';
   is $req->param($yatta),                     $yatta,           'right value';
   is $req->content->parts->[0]->asset->slurp, $yatta_sjis,      'right content';
+};
+
+subtest 'Charset from the client is ignored' => sub {
+  my $snowman = encode 'UTF-8', '☃';
+
+  subtest 'Text' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->headers->content_type('text/plain; charset=UTF-16');
+    is $req->content->charset,     'UTF-16', 'right charset';
+    is $req->body($snowman)->text, '☃',      'right content';
+    is $req->body("\xe4")->text,   "\xe4",   'not decoded';
+  };
+
+  subtest 'Form' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->headers->content_type('application/x-www-form-urlencoded; charset=MIME-Header');
+    is $req->body("a=$snowman")->param('a'), '☃', 'right value';
+  };
+
+  subtest 'Multipart form' => sub {
+    my $req  = Mojo::Message::Request->new;
+    my $form = "--a\x0d\x0aContent-Disposition: form-data; name=\"b\"\x0d\x0a\x0d\x0a$snowman\x0d\x0a--a--";
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Type: multipart/form-data; charset=hz; boundary=a\x0d\x0a");
+    $req->parse("Content-Length: @{[length $form]}\x0d\x0a\x0d\x0a$form");
+    is $req->param('b'), '☃', 'right value';
+  };
 };
 
 subtest 'WebKit multipart/form-data request' => sub {
@@ -2388,6 +2618,31 @@ subtest 'Parse lots of special characters in URL' => sub {
   is $req->method,  'GET',                                                              'right method';
   is $req->version, '1.1',                                                              'right version';
   is $req->url,     "/09azAZ!\$%&'()*+,-./:;=?@%5B%5C%5D%5E_%60%7B%7C%7D~%C3%83%C2%9F", 'right URL';
+};
+
+subtest 'Headers from a request with different content' => sub {
+  my $headers = {'Content-Length' => 100, 'Transfer-Encoding' => 'chunked'};
+
+  subtest 'No content' => sub {
+    my $req = Mojo::Message::Request->new(method => 'GET');
+    $req->headers->from_hash($headers);
+    is $req->fix_headers->headers->content_length, undef, 'no "Content-Length" value';
+    is $req->headers->transfer_encoding,           undef, 'no "Transfer-Encoding" value';
+  };
+
+  subtest 'Static content' => sub {
+    my $req = Mojo::Message::Request->new(method => 'PUT');
+    $req->headers->from_hash($headers);
+    is $req->body('Hello')->fix_headers->headers->content_length, 5,     'right "Content-Length" value';
+    is $req->headers->transfer_encoding,                          undef, 'no "Transfer-Encoding" value';
+  };
+
+  subtest 'Dynamic content' => sub {
+    my $req = Mojo::Message::Request->new(method => 'PUT');
+    $req->headers->content_length(100);
+    $req->content->write('Hello');
+    is $req->fix_headers->headers->content_length, 100, 'right "Content-Length" value';
+  };
 };
 
 subtest 'Abstract methods' => sub {

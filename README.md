@@ -101,7 +101,7 @@ __DATA__
 % my $url = url_for 'title';
 <script>
   const ws = new WebSocket('<%= $url->to_abs %>');
-  ws.onmessage = function (event) { document.body.innerHTML += event.data };
+  ws.onmessage = function (event) { document.body.append(event.data) };
   ws.onopen    = function (event) { ws.send('https://mojolicious.org') };
 </script>
 ```

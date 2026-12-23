@@ -123,9 +123,10 @@ subtest 'Simple request with SOCKS proxy' => sub {
   ok !$tx->error,     'no error';
   ok $tx->kept_alive, 'kept connection alive';
   ok $tx->keep_alive, 'keep connection alive';
-  is $tx->res->code, 200,   'right status';
-  is $tx->res->body, $last, 'right content';
-  is $before,        $last, 'same port';
+  is $tx->res->code,                         200,   'right status';
+  is $tx->req->headers->proxy_authorization, undef, 'no "Proxy-Authorization" value';
+  is $tx->res->body,                         $last, 'right content';
+  is $before,                                $last, 'same port';
   isnt(Mojo::IOLoop->stream($tx->connection)->handle->sockport, $last, 'different ports');
 };
 

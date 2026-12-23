@@ -10,8 +10,9 @@ has usage       => sub { shift->extract_usage };
 sub run {
   my ($self, @args) = @_;
 
-  die $self->usage unless getopt \@args,
-    'p|password=s' => \(my $password = ''),
+  die $self->usage
+    unless getopt \@args,
+    'p|password=s' => \(my $password = $ENV{MOJO_PAUSE_PASSWORD} // ''),
     'u|user=s'     => \(my $user     = '');
   die $self->usage unless my $file = shift @args;
 
@@ -53,7 +54,8 @@ Mojolicious::Command::Author::cpanify - CPAN-ify command
 
   Options:
     -h, --help                  Show this summary of available options
-    -p, --password <password>   PAUSE password
+    -p, --password <password>   PAUSE password, defaults to the value of
+                                MOJO_PAUSE_PASSWORD
     -u, --user <name>           PAUSE username
 
 =head1 DESCRIPTION

@@ -806,6 +806,163 @@ subtest 'Premature connection close after start-line' => sub {
   };
 };
 
+subtest 'Unexpected 1xx responses' => sub {
+  my $response;
+  my $id = Mojo::IOLoop->server(
+    {address => '127.0.0.1'} => sub {
+      my ($loop, $stream) = @_;
+      my $req = Mojo::Message::Request->new;
+      $stream->on(
+        read => sub {
+          my ($stream, $chunk) = @_;
+          return unless $req->parse($chunk)->is_finished;
+          $req = Mojo::Message::Request->new;
+          $stream->write($response);
+        }
+      );
+    }
+  );
+  my $port  = Mojo::IOLoop->acceptor($id)->port;
+  my $hints = "HTTP/1.1 103 Early Hints\x0d\x0aLink: </foo>\x0d\x0a\x0d\x0a";
+  my $final = "HTTP/1.1 200 OK\x0d\x0aContent-Length: 5\x0d\x0a\x0d\x0aHello";
+
+  subtest 'Subscribers are preserved' => sub {
+    $response = "$hints$final";
+    my $tx = $ua->build_tx(GET => "http://127.0.0.1:$port/");
+    my ($body, $finish, $content, @unexpected) = (0, 0, '');
+    $tx->on(unexpected => sub { push @unexpected, pop->headers->link });
+    $tx->res->on(finish => sub { $finish++ });
+    $tx->res->content->on(body => sub { $body++ });
+    $tx->res->content->unsubscribe('read')->on(read => sub { $content .= pop });
+    $tx = $ua->start($tx);
+    is $tx->error, undef, 'no error';
+    is_deeply \@unexpected, ['</foo>'], 'right "Link" values';
+    is $tx->res->code, 200,     'right status';
+    is $body,          1,       'one body event';
+    is $finish,        1,       'one finish event';
+    is $content,       'Hello', 'right content';
+  };
+
+  subtest 'Response size limit is preserved' => sub {
+    my $ua = Mojo::UserAgent->new(ioloop => Mojo::IOLoop->singleton, max_response_size => 50);
+    $response = $hints . "HTTP/1.1 200 OK\x0d\x0aContent-Length: 100\x0d\x0a\x0d\x0a" . 'a' x 100;
+    is $ua->get("http://127.0.0.1:$port/")->error->{message}, 'Maximum message size exceeded', 'right error';
+  };
+
+  subtest 'Error in 1xx response' => sub {
+    $response = "HTTP/1.1 103 Early Hints\x0d\x0aLink: @{['a' x 10000]}\x0d\x0a\x0d\x0a$final";
+    is $ua->get("http://127.0.0.1:$port/")->error->{message}, 'Maximum header size exceeded', 'right error';
+  };
+
+  subtest 'Many responses' => sub {
+    my @warnings;
+    local $SIG{__WARN__} = sub { push @warnings, @_ };
+    my $tx  = Mojo::Transaction::HTTP->new;
+    my $num = 0;
+    $tx->on(unexpected => sub { $num++ });
+    $tx->client_read($_) for unpack '(a5000)*', $hints x 500 . $final;
+    ok $tx->is_finished, 'transaction is finished';
+    is $num,           500,     'right number of responses';
+    is $tx->res->body, 'Hello', 'right content';
+    is_deeply \@warnings, [], 'no warnings';
+  };
+
+  subtest 'Too many responses' => sub {
+    my $tx  = Mojo::Transaction::HTTP->new;
+    my $num = 0;
+    $tx->on(unexpected => sub { $num++ });
+    $tx->client_read("HTTP/1.1 100 Continue\x0d\x0a\x0d\x0a" x 1500);
+    ok $tx->is_finished, 'transaction is finished';
+    is $num,                       1000,                                       'right number of responses';
+    is $tx->res->error->{message}, 'Maximum number of 1xx responses exceeded', 'right error';
+  };
+};
+
+subtest 'Invalid host' => sub {
+  my $target;
+  my $app = Mojolicious->new;
+  $app->log->level('fatal');
+  $app->routes->get(
+    '/' => sub {
+      shift->tap(sub { $_->res->headers->location($target) })->rendered(302);
+    }
+  );
+  my $ua = Mojo::UserAgent->new(ioloop => Mojo::IOLoop->singleton, max_redirects => 1, request_timeout => 5);
+  $ua->server->app($app);
+  $ua->cookie_jar->add(Mojo::Cookie::Response->new(domain => 'example.com', path => '/', name => 'a', value => 'b'));
+  $ua->proxy->http('http://127.0.0.1:' . Mojo::IOLoop::Server->generate_port)->not(['127.0.0.1']);
+
+  my @hosts = ('127.0.0.1%00.example.com', 'a%0d%0aFoo:%20bar', 'a%20b', '%FF' x 64);
+  push @hosts, '127.0.0.1:80x.example.com', '[::1].example.com', 'a%2Fb.example.com', 'a%40example.com';
+  for my $host (@hosts) {
+    my $tx = $ua->get("http://$host/");
+    is $tx->error->{message}, 'Invalid host', 'right error';
+    $target = "http://$host/";
+    $tx     = $ua->get('/');
+    is $tx->error->{message},    'Invalid host', 'right error';
+    is scalar @{$tx->redirects}, 1,              'redirected once';
+  }
+
+  $target = 'http://%FF.xn--%04%28%53%14%63%31%66%73%02%18%14/';
+  is $ua->get('/')->error->{message}, 'Invalid host', 'right error';
+  $target = 'http://%FF.xn--aaaaaaaaaaaaaaaaaa-bk/';
+  is scalar @{$ua->get('/')->redirects}, 1, 'redirected once';
+
+  for my $host ('[::1]', '[fe80::1%25lo]', 'foo_bar.example.com', 'b%C3%BCcher.example.com') {
+    isnt $ua->get("http://$host/")->error->{message}, 'Invalid host', 'host is valid';
+  }
+};
+
+subtest 'Connection reuse' => sub {
+  my $response;
+  my $id = Mojo::IOLoop->server(
+    {address => '127.0.0.1'} => sub {
+      my ($loop, $stream) = @_;
+      my $requests = 0;
+      $stream->on(
+        read => sub {
+          my ($stream, $chunk) = @_;
+          return $stream->write($response) unless $requests++;
+          $stream->write("HTTP/1.1 200 OK\x0d\x0aContent-Length: 0\x0d\x0a\x0d\x0a") if $chunk =~ /^GET \/second /;
+        }
+      );
+    }
+  );
+  my $port   = Mojo::IOLoop->acceptor($id)->port;
+  my $reused = sub {
+    my @args = @_;
+    my $ua   = Mojo::UserAgent->new(ioloop => Mojo::IOLoop->singleton);
+    ok !$ua->post("http://127.0.0.1:$port/first", @args)->error, 'no error';
+    return $ua->get("http://127.0.0.1:$port/second")->kept_alive;
+  };
+
+  subtest 'Complete request and response' => sub {
+    $response = "HTTP/1.1 200 OK\x0d\x0aContent-Length: 3\x0d\x0a\x0d\x0aHi!";
+    ok $reused->('Hello'), 'connection has been reused';
+  };
+
+  subtest 'Response before the request has been sent completely' => sub {
+    $response = "HTTP/1.1 200 OK\x0d\x0aContent-Length: 3\x0d\x0a\x0d\x0aHi!";
+    ok !$reused->('a' x 1000000), 'connection has not been reused';
+  };
+
+  subtest 'Ambiguous framing' => sub {
+    $response = "HTTP/1.1 200 OK\x0d\x0aContent-Length: 3\x0d\x0aContent-Length: 3\x0d\x0a\x0d\x0a";
+    ok !$reused->('Hello'), 'connection has not been reused';
+  };
+
+  subtest 'Invalid header' => sub {
+    $response = "HTTP/1.1 200 OK\x0d\x0aX-Test : 1\x0d\x0aContent-Length: 3\x0d\x0a\x0d\x0aHi!";
+    ok !$reused->('Hello'), 'connection has not been reused';
+  };
+
+  subtest 'Invalid chunk' => sub {
+    $response
+      = "HTTP/1.1 200 OK\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a3 a\x0d\x0aHi!\x0d\x0a0\x0d\x0a\x0d\x0a";
+    ok !$reused->('Hello'), 'connection has not been reused';
+  };
+};
+
 # Connection limit
 $ua     = Mojo::UserAgent->new(max_connections => 2);
 $result = undef;

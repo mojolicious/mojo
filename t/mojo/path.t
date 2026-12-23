@@ -93,6 +93,12 @@ subtest 'Canonicalize (triple dot)' => sub {
   ok !$path->trailing_slash, 'no trailing slash';
 };
 
+subtest 'Canonicalizing (empty parts and dots)' => sub {
+  is(Mojo::Path->new('/..//../foo/./.../bar//../../../baz/..')->canonicalize, '/../../..', 'canonicalized path');
+  is(Mojo::Path->new('foo//./bar/')->canonicalize,                            'foo/bar/',  'canonicalized path');
+  is(Mojo::Path->new('/foo/../')->canonicalize,                               '/',         'canonicalized path');
+};
+
 subtest 'Canonicalizing (with escaped "%")' => sub {
   my $path = Mojo::Path->new('%2ftest%2f..%252f..%2f..%2f..%2f..%2fetc%2fpasswd');
   is "$path", '%2ftest%2f..%252f..%2f..%2f..%2f..%2fetc%2fpasswd', 'same path';

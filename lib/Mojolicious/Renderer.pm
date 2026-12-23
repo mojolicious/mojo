@@ -132,7 +132,7 @@ sub respond {
     my $headers = $res->headers;
     $headers->append(Vary => 'Accept-Encoding');
     my $accept = $c->req->headers->accept_encoding // '';
-    my $gzip   = grep { /^\s*gzip\s*(?:;\s*q\s*=\s*(\d+(?:\.\d+)?))?\s*$/i && ($1 // 1) > 0 } split /,/, $accept;
+    my $gzip   = grep { /^\s*gzip(?:\s*;\s*q\s*=\s*(\d+(?:\.\d+)?))?\s*$/i && ($1 // 1) > 0 } split /,/, $accept;
     if ($gzip && !$headers->content_encoding) {
       $headers->content_encoding('gzip');
       $output = gzip $output;

@@ -6,6 +6,8 @@ use Mojo::Util qw(b64_encode);
 has max_parts => sub { $ENV{MOJO_MAX_PARTS} || 1000 };
 has parts     => sub { [] };
 
+my $MAX_DEPTH = 10;
+
 sub body_contains {
   my ($self, $chunk) = @_;
   ($_->headers_contain($chunk) or $_->body_contains($chunk)) and return 1 for @{$self->parts};
@@ -115,15 +117,13 @@ sub _parse_multipart_body {
     return undef unless $len > 0;
 
     # Store chunk
-    my $chunk = substr $self->{multipart}, 0, $len, '';
-    $self->parts->[-1] = $self->parts->[-1]->parse($chunk);
+    $self->_parse_part(substr $self->{multipart}, 0, $len, '');
     return undef;
   }
 
   # Store chunk
-  my $chunk = substr $self->{multipart}, 0, $pos, '';
-  $self->parts->[-1] = $self->parts->[-1]->parse($chunk);
-  return !!($self->{multi_state} = 'multipart_boundary');
+  $self->{multi_state} = 'multipart_boundary';
+  return $self->_parse_part(substr $self->{multipart}, 0, $pos, '');
 }
 
 sub _parse_multipart_boundary {
@@ -133,9 +133,11 @@ sub _parse_multipart_boundary {
   if ((index $self->{multipart}, "\x0d\x0a--$boundary\x0d\x0a") == 0) {
     substr $self->{multipart}, 0, length($boundary) + 6, '';
 
-    # New part (nested multipart content shares the count)
-    ${$self->{part_count} //= \my $count}++;
-    my $part = Mojo::Content::Single->new(relaxed => 1, part_count => $self->{part_count});
+    # New part (nested multipart content shares the count, and is not parsed if it is nested too deep)
+    return undef if ++${$self->{part_count} //= \my $count} > $self->max_parts;
+    my $depth = ($self->{depth} // 1) + 1;
+    my $part  = Mojo::Content::Single->new(relaxed => 1, part_count => $self->{part_count}, depth => $depth);
+    $part->auto_upgrade(0) if $depth > $MAX_DEPTH;
     $self->emit(part => $part);
     push @{$self->parts}, $part;
     return !!($self->{multi_state} = 'multipart_body');
@@ -162,6 +164,16 @@ sub _parse_multipart_preamble {
 
   # Parse boundary
   return !!($self->{multi_state} = 'multipart_boundary');
+}
+
+sub _parse_part {
+  my ($self, $chunk) = @_;
+
+  # Check limits of part
+  my $part = $self->parts->[-1] = $self->parts->[-1]->parse($chunk);
+  return 1 unless $part->is_limit_exceeded || $part->headers->is_limit_exceeded;
+  @$self{qw(state limit header_limit)} = ('finished', 1, $part->headers->is_limit_exceeded);
+  return undef;
 }
 
 sub _read {

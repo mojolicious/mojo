@@ -152,19 +152,23 @@ sub _connect_proxy {
 
       # Real transaction
       $old->previous($tx)->req->via_proxy(0);
-      my $c = $self->{connections}{$id} = {cb => $cb, ioloop => $loop, tx => $old};
+      my $c = $self->{connections}{$id} = {cb => $cb, insecure => $self->insecure, ioloop => $loop, tx => $old};
 
       # CONNECT failed
       return $self->_error($id, 'Proxy connection failed') if $tx->error || !$tx->res->is_success || !$tx->keep_alive;
 
       # Start real transaction without TLS upgrade
-      return $self->_process($id) unless $tx->req->url->protocol eq 'https';
+      unless ($tx->req->url->protocol eq 'https') {
+        $self->_request_timeout($id);
+        return $self->_process($id);
+      }
 
       # TLS upgrade before starting the real transaction
       my $handle = $loop->stream($id)->steal_handle;
       $self->_remove($id);
       $id = $self->_connect($loop, $old, $handle);
       $self->{connections}{$id} = $c;
+      $self->_request_timeout($id);
     }
   );
 }
@@ -172,13 +176,23 @@ sub _connect_proxy {
 sub _connection {
   my ($self, $loop, $tx, $cb) = @_;
 
+  # Invalid host (with forbidden characters from the URL Living Standard)
+  my $t = $self->transactor;
+  my ($proto, $host, $port) = $t->endpoint($tx);
+  return $self->_reject($loop, $tx, $cb, 'Invalid host')
+    if $proto ne 'http+unix'
+    && ($tx->req->url->ihost // '') !~ m!^(?:\[[\w.:%\-]+\]|[^\x00-\x20\x7f-\x{10ffff}#%/:<>?\@\[\\\]^|]*)\z!;
+
   # Reuse connection
-  my ($proto, $host, $port) = $self->transactor->endpoint($tx);
   my $id;
-  if ($id = $self->_dequeue($loop, "$proto:$host:$port", 1)) {
+  my $name = "$proto:$host:$port";
+  if ($id = $self->_dequeue($loop, $self->insecure ? "$name:insecure" : $name, 1)) {
     warn "-- Reusing connection $id ($proto://$host:$port)\n" if DEBUG;
     @{$self->{connections}{$id}}{qw(cb tx)} = ($cb, $tx);
     $tx->kept_alive(1) unless $tx->connection;
+
+    # Connection might not end at the proxy
+    $tx->req->via_proxy(0) if $tx->req->proxy && join(':', $t->peer($tx)) ne $name;
     $self->_process($id);
     return $id;
   }
@@ -187,11 +201,11 @@ sub _connection {
   if (my $id = $self->_connect_proxy($loop, $tx, $cb)) { return $id }
 
   # New connection
-  $tx->res->error({message => "Unsupported protocol: $proto"}) and return $loop->next_tick(sub { $self->$cb($tx) })
+  return $self->_reject($loop, $tx, $cb, "Unsupported protocol: $proto")
     unless $proto eq 'http' || $proto eq 'https' || $proto eq 'http+unix';
   $id = $self->_connect($loop, $tx);
   warn "-- Connect $id ($proto://$host:$port)\n" if DEBUG;
-  $self->{connections}{$id} = {cb => $cb, ioloop => $loop, tx => $tx};
+  $self->{connections}{$id} = {cb => $cb, insecure => $self->insecure, ioloop => $loop, tx => $tx};
 
   return $id;
 }
@@ -247,7 +261,8 @@ sub _finish {
     weaken $self;
     $new->on(resume => sub { $self->_write($id) });
     $c->{cb}($self, $c->{tx} = $new);
-    return $new->client_read($old->res->content->leftovers);
+    $self->_write($id) unless $c->{draining};
+    return $self->_read($id, $old->res->content->leftovers);
   }
 
   # CONNECT requests always have a follow-up request
@@ -280,14 +295,29 @@ sub _read {
   return $self->_remove($id) unless my $tx = $self->{connections}{$id}{tx};
   warn term_escape "-- Client <<< Server (@{[_url($tx)]})\n$chunk\n" if DEBUG;
   $tx->client_read($chunk);
-  $self->_finish($id) if $tx->is_finished;
+  return $self->_finish($id) if $tx->is_finished;
+
+  # Stop reading until there are no more pending WebSocket messages
+  return unless $tx->{pending} && (my $c = $self->{connections}{$id});
+  return if $c->{paused}++;
+  my $stopped = $c->{ioloop}->stream($id)->stop;
+  weaken $self;
+  $c->{ioloop}->timer(0 => sub { $self && $self->_resume($id, $stopped) });
 }
 
 sub _redirect {
   my ($self, $c, $old) = @_;
   return undef unless my $new = $self->transactor->redirect($old);
   return undef unless @{$old->redirects} < $self->max_redirects;
-  return $self->_start($c->{ioloop}, $new, delete $c->{cb});
+  $self->_start($c->{ioloop}, $new, delete $c->{cb});
+  return 1;
+}
+
+sub _reject {
+  my ($self, $loop, $tx, $cb, $err) = @_;
+  $tx->res->error({message => $err});
+  $loop->next_tick(sub { $self->$cb($tx) });
+  return undef;
 }
 
 sub _remove {
@@ -298,19 +328,35 @@ sub _remove {
   $c->{ioloop}->remove($id);
 }
 
+sub _request_timeout {
+  my ($self, $id) = @_;
+  return unless my $timeout = $self->request_timeout;
+  weaken $self;
+  my $c = $self->{connections}{$id};
+  $c->{timeout} ||= $c->{ioloop}->timer($timeout => sub { $self->_error($id, 'Request timeout') });
+}
+
+sub _resume {
+  my ($self, $id, $stopped) = @_;
+  return unless my $c = $self->{connections}{$id};
+  delete $c->{paused};
+  $c->{ioloop}->stream($id)->start if $stopped;
+  $self->_read($id, '')            if $c->{tx} && $c->{tx}{pending};
+}
+
 sub _reuse {
   my ($self, $id, $close) = @_;
 
-  # Connection close
+  # Connection close (or request has not been sent completely)
   my $c   = $self->{connections}{$id};
   my $tx  = delete $c->{tx};
   my $max = $self->max_connections;
-  return $self->_remove($id) if $close || !$tx || !$max || !$tx->keep_alive || $tx->error;
+  return $self->_remove($id) if $close || !$tx || !$max || !$tx->keep_alive || !$tx->req->is_finished || $tx->error;
 
   # Keep connection alive
   my $queue = $self->{queue}{$c->{ioloop}} //= [];
   $self->_remove(shift(@$queue)->[1]) while @$queue && @$queue >= $max;
-  push @$queue, [join(':', $self->transactor->endpoint($tx)), $id];
+  push @$queue, [join(':', $self->transactor->endpoint($tx), $c->{insecure} ? 'insecure' : ()), $id];
 }
 
 sub _start {
@@ -332,11 +378,7 @@ sub _start {
   # Allow test servers sharing the same event loop to clean up connections
   !$loop->next_tick(sub { }) and $loop->one_tick unless $loop->is_running;
   return undef                                   unless my $id = $self->_connection($loop, $tx, $cb);
-
-  if (my $t = $self->request_timeout) {
-    weaken $self;
-    $self->{connections}{$id}{timeout} ||= $loop->timer($t => sub { $self->_error($id, 'Request timeout') });
-  }
+  $self->_request_timeout($id);
 
   return $id;
 }
@@ -354,8 +396,12 @@ sub _write {
   warn term_escape "-- Client >>> Server (@{[_url($tx)]})\n$chunk\n" if DEBUG;
   return unless length $chunk;
 
+  # One drain callback at a time is enough
+  my $stream = $c->{ioloop}->stream($id);
+  return $stream->write($chunk) if $c->{draining};
+  $c->{draining} = 1;
   weaken $self;
-  $c->{ioloop}->stream($id)->write($chunk => sub { $self && $self->_write($id) });
+  $stream->write($chunk => sub { delete $c->{draining}; $self && $self->_write($id) });
 }
 
 1;

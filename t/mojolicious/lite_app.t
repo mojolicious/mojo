@@ -729,6 +729,14 @@ subtest 'Reverse proxy with "X-Forwarded-For"' => sub {
     ->content_like(qr!http://127\.0\.0\.1:\d+/0-192\.0\.2\.1-0$!);
 };
 
+subtest 'Reverse proxy with "X-Forwarded-For" and whitespace' => sub {
+  local $ENV{MOJO_REVERSE_PROXY} = 1;
+  my $t = Test::Mojo->new;
+  $t->get_ok('/0' => {'X-Forwarded-For' => "192.0.2.3  192.0.2.2 \t , \t192.0.2.1"})
+    ->status_is(200)
+    ->content_like(qr!http://127\.0\.0\.1:\d+/0-192\.0\.2\.1-0$!);
+};
+
 subtest 'Reverse proxy with "X-Forwarded-For" and trusted proxies' => sub {
   local $ENV{MOJO_TRUSTED_PROXIES} = '127.0.0.1, 192.0.2.1';
   my $t = Test::Mojo->new;
@@ -782,6 +790,20 @@ subtest 'Reverse proxy with "X-Forwarded-Proto"' => sub {
     ->content_like(qr!^https://127\.0\.0\.1:\d+/0-!)
     ->content_like(qr/-0$/)
     ->content_unlike(qr!-192\.0\.2\.1-0$!);
+};
+
+subtest 'Reverse proxy with "X-Forwarded-Proto" and trusted proxies' => sub {
+  subtest 'Trusted' => sub {
+    local $ENV{MOJO_TRUSTED_PROXIES} = '127.0.0.0/8';
+    my $t = Test::Mojo->new;
+    $t->get_ok('/0' => {'X-Forwarded-Proto' => 'https'})->status_is(200)->content_like(qr!^https://127\.0\.0\.1:!);
+  };
+
+  subtest 'Untrusted' => sub {
+    local $ENV{MOJO_TRUSTED_PROXIES} = '192.0.2.1';
+    my $t = Test::Mojo->new;
+    $t->get_ok('/0' => {'X-Forwarded-Proto' => 'https'})->status_is(200)->content_like(qr!^http://127\.0\.0\.1:!);
+  };
 };
 
 # "X-Forwarded-For"

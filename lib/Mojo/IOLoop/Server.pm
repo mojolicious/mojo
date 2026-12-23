@@ -105,9 +105,16 @@ sub _accept {
     # Start TLS handshake
     my $reactor = $self->reactor;
     my $tls     = Mojo::IOLoop::TLS->new($handle)->reactor($reactor);
-    my $timer   = $reactor->timer($args->{tls_timeout} // 15 => sub { shift->remove($handle); close $handle });
+    $self->emit(handshake => $tls);
+    my $timer = $reactor->timer(
+      $args->{tls_timeout} // 15 => sub {
+        shift->remove($handle);
+        close $handle;
+        $tls->emit(error => 'TLS handshake timeout');
+      }
+    );
     $tls->on(upgrade => sub { $self->reactor->remove($timer); $self->emit(accept => pop) });
-    $tls->on(error => sub { $self->reactor->remove($timer) });
+    $tls->on(error   => sub { $self->reactor->remove($timer) });
     $tls->negotiate(%$args, server => 1);
   }
 }
@@ -149,6 +156,13 @@ L<Mojo::IOLoop::Server> inherits all events from L<Mojo::EventEmitter> and can e
   $server->on(accept => sub ($server, $handle) {...});
 
 Emitted for each accepted connection.
+
+=head2 handshake
+
+  $server->on(handshake => sub ($server, $tls) {...});
+
+Emitted for each TLS handshake that has been started. Note that this event is B<EXPERIMENTAL> and might change without
+warning!
 
 =head1 ATTRIBUTES
 

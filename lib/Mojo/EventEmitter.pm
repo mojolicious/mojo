@@ -13,7 +13,7 @@ sub emit {
   my $s = $self->{events}{$name};
   if ($s && @$s) {
     warn "-- Emit $name in @{[blessed $self]} (@{[scalar @$s]})\n" if DEBUG;
-    for my $cb (@$s) { $self->$cb(@_) }
+    for my $cb (my @cbs = @$s) { $self->$cb(@_) }
   }
   else {
     warn "-- Emit $name in @{[blessed $self]} (0)\n" if DEBUG;
@@ -35,7 +35,11 @@ sub once {
 
   weaken $self;
   my $wrapper = sub {
-    $self->unsubscribe($name => __SUB__);
+
+    # One-time events are usually first in line, and removing them has to be fast if there are many
+    my $s = $self->{events}{$name};
+    $s && @$s > 1 && $s->[0] eq __SUB__ ? shift @$s : $self->unsubscribe($name => __SUB__);
+
     $cb->(@_);
   };
   $self->on($name => $wrapper);

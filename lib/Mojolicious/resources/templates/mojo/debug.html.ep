@@ -1,3 +1,4 @@
+% use Term::ANSIColor qw(colorstrip);
 % use re qw(regexp_pattern);
 <!DOCTYPE html>
 <!-- Request ID: <%= $c->req->request_id %> -->
@@ -244,8 +245,11 @@
       </div>
       <div>
         % if (@{app->log->history}) {
-            % my $log = join '', map { scalar app->log->format->(@$_) } @{app->log->history};
-            <pre class="mojo-terminal"><code class="nohighlight"><%= $log %></code></pre>
+          % my $log = app->log;
+          <div class="mojo-terminal">
+            <div class="mojo-terminal-bar">Log</div>
+            <pre><%= tag span => (class => "mojo-log-$_->[1]") => scalar colorstrip $log->format->(@$_) for @{$log->history} %></pre>
+          </div>
         % }
         % else {
           <div class="alert alert-warning" role="alert">

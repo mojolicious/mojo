@@ -120,14 +120,46 @@ th {
   color: #000;
   text-decoration: none;
 }
+.mojo-log-debug, .mojo-log-trace {
+  color: #959ca8;
+}
+.mojo-log-error {
+  color: #f0717b;
+}
+.mojo-log-fatal {
+  background-color: #be3c46;
+  color: #fff;
+}
+.mojo-log-warn {
+  color: #e5c07b;
+}
 .mojo-terminal {
   background-color: #282c34;
-  border: 0;
   border-radius: .25rem;
+  color: #eee;
+  overflow: hidden;
+}
+.mojo-terminal pre {
   padding: 0.75rem;
 }
-.mojo-terminal > code {
-  color: #eee;
+.mojo-terminal-bar {
+  background-color: #1f2228;
+  color: #959ca8;
+  font-size: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  position: relative;
+  text-align: center;
+}
+.mojo-terminal-bar::before {
+  background-color: #4a505c;
+  border-radius: 50%;
+  box-shadow: 16px 0 #4a505c, 32px 0 #4a505c;
+  content: '';
+  height: 10px;
+  left: 0.75rem;
+  position: absolute;
+  top: calc(50% - 5px);
+  width: 10px;
 }
 .no-bottom-border {
   border-bottom: 0;

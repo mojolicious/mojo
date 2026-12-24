@@ -6,6 +6,7 @@ BEGIN {
 }
 
 use Test::More;
+use Mojo::Log;
 use Mojolicious::Lite;
 use Test::Mojo;
 
@@ -184,6 +185,24 @@ subtest '"debug.html.ep" route suggestion' => sub {
 
 subtest '"debug.html.ep" route suggestion' => sub {
   $t->post_ok('/does_not_exist')->status_is(404)->content_like(qr!/does_not_exist!);
+};
+
+subtest '"debug.html.ep" log' => sub {
+  $t->app->log->history([]);
+
+  subtest 'Log level' => sub {
+    $t->get_ok('/dead_action')->status_is(500)->text_like('.mojo-terminal .mojo-log-error' => qr/dead action!/);
+  };
+
+  subtest 'Terminal colors' => sub {
+    my $format = $t->app->log->format;
+    $t->app->log->format(Mojo::Log->new(color => 1)->format);
+    $t->get_ok('/dead_action')
+      ->status_is(500)
+      ->text_like('.mojo-terminal .mojo-log-error' => qr/dead action!/)
+      ->content_unlike(qr/\e\[/);
+    $t->app->log->format($format);
+  };
 };
 
 subtest 'Custom exception' => sub {

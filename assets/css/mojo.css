@@ -9,8 +9,10 @@ html {
   --mojo-fg-muted: #57606a;
   --mojo-fg: #1f2328;
   --mojo-neutral-bg: #eaeef2;
+  --mojo-neutral-border: transparent;
   --mojo-neutral-fg: #57606a;
   --mojo-success-bg: #dcf3e3;
+  --mojo-success-border: transparent;
   --mojo-success-fg: #1a6b33;
   height: 100%;
 }
@@ -18,17 +20,18 @@ html[data-bs-theme=dark] {
   --bs-body-bg: #282c34;
   --mojo-accent: #8ab4f0;
   --mojo-bg: #17191e;
-  --mojo-border-muted: #353a44;
-  --mojo-border: #282c34;
-  --mojo-card: #282c34;
+  --mojo-border-muted: rgb(255 255 255 / 0.08);
+  --mojo-card: rgb(255 255 255 / 0.03);
   --mojo-error: #f0717b;
   --mojo-fg-empty: #959ca8;
   --mojo-fg-muted: #959ca8;
   --mojo-fg: #dfe3ea;
-  --mojo-neutral-bg: #3a404b;
+  --mojo-neutral-bg: rgb(149 156 168 / 0.15);
+  --mojo-neutral-border: rgb(149 156 168 / 0.35);
   --mojo-neutral-fg: #b4bfd1;
-  --mojo-success-bg: #2b4636;
-  --mojo-success-fg: #8fd3a4;
+  --mojo-success-bg: rgb(63 185 80 / 0.15);
+  --mojo-success-border: rgb(63 185 80 / 0.4);
+  --mojo-success-fg: #7ee094;
 }
 body {
   background-color: var(--mojo-bg);
@@ -137,11 +140,12 @@ th {
   --mojo-section-label: hsl(var(--mojo-hue) 40% 34%);
 }
 html[data-bs-theme=dark] .mojo-card {
-  --mojo-section-bg: hsl(var(--mojo-hue) 22% 19%);
-  --mojo-section-border: hsl(var(--mojo-hue) 22% 19%);
-  --mojo-section-fg: hsl(var(--mojo-hue) 40% 78%);
-  --mojo-section-hover: hsl(var(--mojo-hue) 16% 23%);
-  --mojo-section-label: hsl(var(--mojo-hue) 32% 72%);
+  --mojo-section-bg: hsl(var(--mojo-hue) 80% 65% / 0.12);
+  --mojo-section-border: hsl(var(--mojo-hue) 80% 65% / 0.3);
+  --mojo-section-fg: hsl(var(--mojo-hue) 75% 76%);
+  --mojo-section-hover: hsl(var(--mojo-hue) 80% 65% / 0.06);
+  --mojo-section-label: hsl(var(--mojo-hue) 35% 74%);
+  border-color: var(--mojo-section-border);
 }
 #headers {
   --mojo-hue: 265;
@@ -269,12 +273,14 @@ html[data-bs-theme=light] .mojo-card {
 }
 .name-custom, .name-generated {
   background-color: var(--mojo-neutral-bg);
+  box-shadow: inset 0 0 0 1px var(--mojo-neutral-border);
   color: var(--mojo-neutral-fg);
   font-weight: 500;
   white-space: normal;
 }
 .name-custom {
   background-color: var(--mojo-success-bg);
+  box-shadow: inset 0 0 0 1px var(--mojo-success-border);
   color: var(--mojo-success-fg);
 }
 .request-table {

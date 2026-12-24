@@ -143,6 +143,11 @@ html[data-bs-theme=dark] .mojo-card {
   --mojo-section-fg: hsl(var(--mojo-hue) 75% 76%);
   --mojo-section-hover: hsl(var(--mojo-hue) 80% 65% / 0.06);
   --mojo-section-label: hsl(var(--mojo-hue) 35% 74%);
+  border-color: hsl(var(--mojo-hue) 35% 75% / 0.3);
+}
+/* Glass catches the light at the top */
+html[data-bs-theme=dark] .mojo-card .mojo-bar {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
 }
 #headers {
   --mojo-hue: 212;

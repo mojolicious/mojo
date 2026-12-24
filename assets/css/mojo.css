@@ -64,9 +64,16 @@ th {
   color: var(--mojo-fg-empty);
 }
 .error {
-  background-color: #1f2228;
   color: var(--mojo-error);
-  padding: 0.6rem 0.75rem;
+  font-size: 1rem;
+}
+/* The main element of the page is embossed, everything else stays flat */
+.error, .failed-request {
+  background: linear-gradient(#2b303a, #1d2026);
+  border-bottom: 1px solid #14161a;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 2px 5px rgb(0 0 0 / 0.35);
+  padding: 0.9rem 0.75rem;
+  position: relative;
 }
 .failed-hint {
   font-size: 0.8125rem;
@@ -77,22 +84,20 @@ th {
   border-radius: .25rem;
   box-shadow: inset 0 0 0 1px rgb(229 192 123 / 0.4);
   color: #e5c07b;
-  font: 600 12px/1.5 SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
-  padding: 0.05rem 0.45rem;
+  font: 12px/1.5 SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  padding: 0.1rem 0.5rem;
 }
 .failed-path {
   color: #e5c07b;
-  font-weight: 600;
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }
 .failed-request {
-  align-items: baseline;
-  background-color: #1f2228;
+  align-items: center;
   color: #959ca8;
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 0.75rem;
-  padding: 0.6rem 0.75rem;
 }
 .important {
   background-color: rgba(240, 113, 123, .12);
@@ -460,6 +465,9 @@ html[data-bs-theme=light] .mojo-card {
 
 /* Names and values no longer fit next to each other */
 @media (max-width: 767.98px) {
+  .error, .failed-path {
+    font-size: 0.875rem;
+  }
   .mojo-frames tr {
     display: grid;
     grid-template-columns: 3.25rem 1fr;

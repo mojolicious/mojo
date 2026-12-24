@@ -7,6 +7,10 @@ html {
   --mojo-fg-empty: #6e7781;
   --mojo-fg-muted: #57606a;
   --mojo-fg: #1f2328;
+  --mojo-panel-bar: #1f2228;
+  --mojo-panel-hover: #2f343e;
+  --mojo-panel-line: #353a44;
+  --mojo-panel: #282c34;
   height: 100%;
 }
 html[data-bs-theme=dark] {
@@ -18,6 +22,10 @@ html[data-bs-theme=dark] {
   --mojo-fg-empty: #959ca8;
   --mojo-fg-muted: #959ca8;
   --mojo-fg: #dfe3ea;
+  --mojo-panel-bar: #1a1d23;
+  --mojo-panel-hover: #1c2027;
+  --mojo-panel-line: #23272f;
+  --mojo-panel: #0e1014;
 }
 body {
   background-color: var(--mojo-bg);
@@ -161,7 +169,7 @@ html[data-bs-theme=dark] .mojo-card {
   --mojo-hue: 212;
 }
 #more {
-  --mojo-hue: 32;
+  --mojo-hue: 255;
 }
 #request {
   --mojo-hue: 170;
@@ -226,20 +234,23 @@ html[data-bs-theme=light] .mojo-card {
 }
 .mojo-panel {
   --mojo-fg-empty: #959ca8;
-  background-color: #282c34;
+  background-color: var(--mojo-panel);
   color: #eee;
 }
+html[data-bs-theme=dark] .mojo-panel {
+  border: 1px solid #2b303a;
+}
 .mojo-panel .mojo-bar {
-  background-color: #1f2228;
+  background-color: var(--mojo-panel-bar);
   border: 0;
   color: #959ca8;
 }
 .mojo-panel .tap {
-  border-top: 1px solid #353a44;
+  border-top: 1px solid var(--mojo-panel-line);
   color: #959ca8;
 }
 .mojo-panel .tap:hover {
-  background-color: #2f343e;
+  background-color: var(--mojo-panel-hover);
 }
 /* Margins inside are part of the height, or the transition would jump */
 .mojo-source {
@@ -298,7 +309,7 @@ html[data-bs-theme=light] .mojo-card {
   padding-top: 0.15rem;
 }
 #routes tbody tr:hover td {
-  background-color: #2f343e;
+  background-color: var(--mojo-panel-hover);
 }
 #routes td:nth-child(1), #routes th:nth-child(1) {
   width: 45%;
@@ -316,7 +327,7 @@ html[data-bs-theme=light] .mojo-card {
 .route-filter {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23858d99' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='m10.5 10.5 3 3'/%3E%3C/svg%3E") no-repeat 0.75rem center / 0.875rem;
   border: 0;
-  border-bottom: 1px solid #353a44;
+  border-bottom: 1px solid var(--mojo-panel-line);
   color: inherit;
   color-scheme: dark;
   display: block;
@@ -325,7 +336,7 @@ html[data-bs-theme=light] .mojo-card {
   width: 100%;
 }
 .route-filter:focus {
-  background-color: #2f343e;
+  background-color: var(--mojo-panel-hover);
   outline: 0;
 }
 .route-filter::placeholder {

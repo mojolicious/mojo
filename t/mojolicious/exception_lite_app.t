@@ -6,6 +6,7 @@ BEGIN {
 }
 
 use Test::More;
+use Mojo::Exception;
 use Mojo::Log;
 use Mojolicious::Lite;
 use Test::Mojo;
@@ -46,6 +47,11 @@ get '/logger' => sub {
   my $msg   = $c->param('message');
   $c->app->log->$level($msg);
   $c->render(text => "$level: $msg");
+};
+
+get '/one_frame' => sub {
+  my $c = shift;
+  $c->reply->exception(Mojo::Exception->new('One frame')->frames([['main', 'foo.pl', 23, 'main::bar']]));
 };
 
 get '/custom_exception' => sub { die Mojo::Base->new };
@@ -177,7 +183,7 @@ subtest '"debug.html.ep" route suggestion' => sub {
     ->status_is(404)
     ->element_exists('nav')
     ->element_exists('script[src^=/mojo/mojo.js?v=][type=module]')
-    ->element_exists('.badge.text-bg-secondary')
+    ->element_exists('.badge.name-generated')
     ->element_exists('#infos.collapse')
     ->element_exists('button[data-bs-target=#infos]')
     ->content_like(qr!/does_not_exist!);
@@ -202,6 +208,48 @@ subtest '"debug.html.ep" log' => sub {
       ->text_like('.mojo-terminal .mojo-log-error' => qr/dead action!/)
       ->content_unlike(qr/\e\[/);
     $t->app->log->format($format);
+  };
+};
+
+subtest '"debug.html.ep" stack trace' => sub {
+  subtest 'Many frames' => sub {
+    $t->get_ok('/dead_helper')
+      ->status_is(500)
+      ->element_count_is('.mojo-frames > table tr', 5)
+      ->element_exists('#frames tr')
+      ->element_exists('button[data-bs-target=#frames]');
+  };
+
+  subtest 'One frame' => sub {
+    $t->get_ok('/one_frame')
+      ->status_is(500)
+      ->text_is('.frame-name'      => 'main::bar')
+      ->text_is('.frame-file'      => 'foo.pl')
+      ->text_is('.frame-file span' => ':23')
+      ->element_exists_not('#frames')
+      ->element_exists_not('button[data-bs-target=#frames]');
+  };
+};
+
+subtest '"debug.html.ep" theme' => sub {
+  subtest 'Light by default' => sub {
+    $t->get_ok('/does_not_exist')
+      ->status_is(404)
+      ->element_exists('html[data-bs-theme=light]')
+      ->element_exists('.theme-toggle[aria-checked=false]');
+  };
+
+  subtest 'Dark' => sub {
+    $t->get_ok('/does_not_exist' => {Cookie => 'mojo_theme=dark'})
+      ->status_is(404)
+      ->element_exists('html[data-bs-theme=dark]')
+      ->element_exists('.theme-toggle[aria-checked=true]');
+  };
+
+  subtest 'Unknown theme' => sub {
+    $t->get_ok('/does_not_exist' => {Cookie => 'mojo_theme=unknown'})
+      ->status_is(404)
+      ->element_exists('html[data-bs-theme=light]');
   };
 };
 
@@ -275,7 +323,7 @@ subtest 'Action dies twice' => sub {
   $t->get_ok('/double_dead_action_☃')
     ->status_is(500)
     ->content_like(qr!get &#39;/double_dead_action_☃&#39;!)
-    ->content_like(qr/File.+lite_app\.t\", line \d/)
+    ->text_like('#trace .frame-file' => qr/lite_app\.t/)
     ->content_like(qr/double dead action!/);
 };
 
@@ -416,8 +464,6 @@ subtest 'Bundled static files' => sub {
   $t->get_ok('/mojo/logo-white-2x.png')->status_is(200)->content_type_is('image/png');
   $t->get_ok('/mojo/noraptor.png')->status_is(200)->content_type_is('image/png');
   $t->get_ok('/mojo/notfound.png')->status_is(200)->content_type_is('image/png');
-  $t->get_ok('/mojo/pinstripe-dark.png')->status_is(200)->content_type_is('image/png');
-  $t->get_ok('/mojo/pinstripe-light.png')->status_is(200)->content_type_is('image/png');
 };
 
 done_testing();

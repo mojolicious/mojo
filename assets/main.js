@@ -23,3 +23,14 @@ hljs.highlightAll();
 for (const tooltip of document.querySelectorAll('[data-bs-toggle="tooltip"]')) {
   new Tooltip(tooltip);
 }
+
+const toggle = document.querySelector('.theme-toggle');
+toggle.addEventListener('click', () => {
+  const isDark = document.documentElement.dataset.bsTheme !== 'dark';
+  const theme = isDark ? 'dark' : 'light';
+  document.documentElement.dataset.bsTheme = theme;
+  toggle.setAttribute('aria-checked', isDark);
+
+  // The server renders the right theme on the next request (no flash)
+  document.cookie = `mojo_theme=${theme}; path=/; max-age=31536000; samesite=lax`;
+});

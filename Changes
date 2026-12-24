@@ -7,6 +7,7 @@
   - Added EXPERIMENTAL with_jar attribute to Mojo::Message::Request.
   - Added EXPERIMENTAL handshake event to Mojo::IOLoop::Server.
   - Added EXPERIMENTAL tls_timeout option to listen method in Mojo::IOLoop::Server.
+  - Added dark mode to the development mode not found and exception pages.
   - Added name argument to encrypt_cookie and decrypt_cookie functions in Mojo::Util.
   - Changed Mojolicious to log the reminder about the insecure default secret passphrase with the warn level, so it is
     also visible in production.

@@ -1,8 +1,9 @@
 % use Term::ANSIColor qw(colorstrip);
 % use re qw(regexp_pattern);
+% my $theme = ($c->cookie('mojo_theme') // '') eq 'dark' ? 'dark' : 'light';
 <!DOCTYPE html>
 <!-- Request ID: <%= $c->req->request_id %> -->
-<html>
+<html data-bs-theme="<%= $theme %>">
   <head>
     % my $title = stash('exception') ? 'Server Error' : 'Page Not Found';
     <title><%= $title %> (<%= app->mode %> mode)</title>
@@ -26,7 +27,7 @@
             <span class="navbar-toggler-icon"></span>
           </button>
           <div id="navbarNav" class="collapse navbar-collapse">
-            <ul class="navbar-nav">
+            <ul class="navbar-nav me-auto">
               <li class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown"
                   aria-haspopup="true" aria-expanded="false">
@@ -65,144 +66,162 @@
                 <a class="nav-link" href="https://github.com/mojolicious/mojo/">Contribute on GitHub</a>
               </li>
             </ul>
+            <button type="button" class="theme-toggle my-2 my-lg-0" role="switch" aria-label="Dark mode"
+              aria-checked="<%= $theme eq 'dark' ? 'true' : 'false' %>">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="3"/>
+                <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M13 3l-1.4 1.4M4.4 11.6L3 13"/>
+              </svg>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 10A6 6 0 0 1 6 2.5a6 6 0 1 0 7.5 7.5z"/></svg>
+            </button>
           </div>
         </div>
       </nav>
     </header>
     <main class="container flex-grow-1 py-3">
-      <div class="mb-3">
-        % my $tap = begin
-          % my $target = shift;
-          <button type="button" class="tap collapsed" data-bs-toggle="collapse" data-bs-target="<%= $target %>"
-            aria-expanded="false">
-            tap for <span class="tap-more">more</span><span class="tap-less">less</span>
-          </button>
-        % end
-        % my $kv = begin
-          % my ($key, $value) = @_;
-          <tr>
-            <td class="key"><%= $key %>:</td>
-            <td class="value"><pre><%= $value %></pre></td>
-          </tr>
-        % end
-        % if (my $exception = stash 'exception') {
-          <div class="alert alert-danger" role="alert">
-            <h2>Server Error</h2>
-            This application is in <b>development</b> mode and will show internal information to help you with
-            debugging.
-          </div>
-          % my $cv = begin
-            % my ($key, $value, $i) = @_;
-            %= tag 'tr', $i ? (class => 'important') : (), begin
-              <td class="line-number"><%= $key %></td>
-              <td class="context-value">
-                <pre><code><%= $value %></code></pre>
-              </td>
-            % end
+      % my $tap = begin
+        % my $target = shift;
+        <button type="button" class="tap collapsed" data-bs-toggle="collapse" data-bs-target="<%= $target %>"
+          aria-expanded="false">
+          tap for <span class="tap-more">more</span><span class="tap-less">less</span>
+        </button>
+      % end
+      % my $kv = begin
+        % my ($key, $value) = @_;
+        <tr>
+          <td class="key"><%= $key %>:</td>
+          <td class="value"><pre><%= $value %></pre></td>
+        </tr>
+      % end
+      % if (my $exception = stash 'exception') {
+        <div class="mojo-title mojo-title-error" role="alert">
+          <h2>Server Error</h2>
+          This application is in <b>development</b> mode and will show internal information to help you with
+          debugging.
+        </div>
+        % my $cv = begin
+          % my ($key, $value, $i) = @_;
+          %= tag 'tr', $i ? (class => 'important') : (), begin
+            <td class="line-number"><%= $key %></td>
+            <td class="context-value">
+              <pre><code><%= $value %></code></pre>
+            </td>
           % end
-          <div id="showcase" class="box code no-bottom-border no-top-border border-radius-top">
-            <pre id="error" class="error"><%= $exception->message %></pre>
-            <div id="context" class="mojo-source collapse show">
+        % end
+        <div id="showcase" class="mojo-panel">
+          <pre id="error" class="error"><%= $exception->message %></pre>
+          <div id="context" class="mojo-source collapse show">
+            <table>
+              % for my $line (@{$exception->lines_before}) {
+                %= $cv->($line->[0], $line->[1])
+              % }
+              % if (defined $exception->line->[1]) {
+                %= $cv->($exception->line->[0], $exception->line->[1], 1)
+              % }
+              % for my $line (@{$exception->lines_after}) {
+                %= $cv->($line->[0], $line->[1])
+              % }
+            </table>
+          </div>
+          % if (defined $exception->line->[2]) {
+            <div id="insight" class="mojo-source collapse">
               <table>
                 % for my $line (@{$exception->lines_before}) {
-                  %= $cv->($line->[0], $line->[1])
+                  %= $cv->($line->[0], $line->[2])
                 % }
-                % if (defined $exception->line->[1]) {
-                  %= $cv->($exception->line->[0], $exception->line->[1], 1)
-                % }
+                %= $cv->($exception->line->[0], $exception->line->[2], 1)
                 % for my $line (@{$exception->lines_after}) {
-                  %= $cv->($line->[0], $line->[1])
+                  %= $cv->($line->[0], $line->[2])
                 % }
               </table>
             </div>
-            % if (defined $exception->line->[2]) {
-              <div id="insight" class="mojo-source collapse">
-                <table>
-                  % for my $line (@{$exception->lines_before}) {
-                    %= $cv->($line->[0], $line->[2])
-                  % }
-                  %= $cv->($exception->line->[0], $exception->line->[2], 1)
-                  % for my $line (@{$exception->lines_after}) {
-                    %= $cv->($line->[0], $line->[2])
-                  % }
-                </table>
-              </div>
-              %= $tap->('.mojo-source')
-            % }
-          </div>
-          <div id="trace" class="box no-padding no-top-border border-radius-bottom">
-            % if (@{$exception->frames}) {
-              <div id="frames" class="collapse">
-                <table class="striped">
-                  % for my $frame (@{$exception->frames}) {
-                    <tr>
-                      <td class="value">
-                        <pre>File "<%= $frame->[1] %>", line <%= $frame->[2] %>, in "<%= $frame->[0] %>"</pre>
-                      </td>
-                    </tr>
-                  % }
-                </table>
-              </div>
+            %= $tap->('.mojo-source')
+          % }
+        </div>
+        % if (my @frames = @{$exception->frames}) {
+          % my $number = 0;
+          % my $table = begin
+            <table>
+              % for my $frame (@_) {
+                <tr>
+                  <td class="line-number"><%= ++$number %></td>
+                  <td class="frame-name"><%= $frame->[3] %></td>
+                  <td class="frame-file"><%= $frame->[1] %><span>:<%= $frame->[2] %></span></td>
+                </tr>
+              % }
+            </table>
+          % end
+          <div id="trace" class="mojo-panel">
+            <div class="mojo-bar">Stack trace</div>
+            <div class="mojo-frames">
+              %= $table->(splice @frames, 0, 5)
+              % if (@frames) {
+                <div id="frames" class="collapse">
+                  %= $table->(@frames)
+                </div>
+              % }
+            </div>
+            % if (@frames) {
               %= $tap->('#frames')
             % }
           </div>
         % }
-        % else {
-          <div class="alert alert-warning" role="alert">
-            <h2>Page Not Found</h2>
-            This application is in <b>development</b> mode and will show internal information to help you with
-            debugging.
-          </div>
-          <div id="routes" class="box no-padding border-radius-both">
-            <div class="padded-content">
-              <p class="mb-0">
-                None of these routes could generate a response for your
-                <code><%= $c->req->method %></code> request for
-                <code><%= $c->req->url->path->to_route %></code>, maybe you need
-                to add a new one?
-              </p>
-            </div>
-            % my $walk = begin
-              % my ($walk, $route, $depth) = @_;
-              % my $pattern = $route->pattern;
-              % my $unparsed = $pattern->unparsed || '/';
-              % $unparsed = "+$unparsed" if $depth;
-              % $pattern->match('/', $route->is_endpoint && !$route->partial);
-              % my $regex = (regexp_pattern $pattern->regex)[0];
-              <tr data-bs-toggle="tooltip" data-bs-html="true"
-                data-bs-title="<b>Regex:</b> <code><%= $regex %></code>">
-                <td class="value">
-                  <pre><%= '  ' x $depth %><%= $unparsed %></pre>
-                </td>
-                <td class="value">
-                  <pre><%= uc(join ',', @{$route->methods // []}) || '*' %></pre>
-                </td>
-                <td class="value">
-                  % my $name = $route->name;
-                  % my $class = $route->has_custom_name ? 'text-bg-success' : 'text-bg-secondary';
-                  <span class="badge <%= $class %>"><%= $name %></span>
-                </td>
+      % }
+      % else {
+        <div class="mojo-title" role="alert">
+          <h2>Page Not Found</h2>
+          This application is in <b>development</b> mode and will show internal information to help you with
+          debugging.
+        </div>
+        <div id="routes" class="mojo-card">
+          <div class="mojo-bar">Routes</div>
+          <p>
+            None of these routes could generate a response for your
+            <code><%= $c->req->method %></code> request for
+            <code><%= $c->req->url->path->to_route %></code>, maybe you need
+            to add a new one?
+          </p>
+          % my $walk = begin
+            % my ($walk, $route, $depth) = @_;
+            % my $pattern = $route->pattern;
+            % my $unparsed = $pattern->unparsed || '/';
+            % $unparsed = "+$unparsed" if $depth;
+            % $pattern->match('/', $route->is_endpoint && !$route->partial);
+            % my $regex = (regexp_pattern $pattern->regex)[0];
+            <tr data-bs-toggle="tooltip" data-bs-html="true"
+              data-bs-title="<b>Regex:</b> <code><%= $regex %></code>">
+              <td class="value">
+                <pre><%= '  ' x $depth %><%= $unparsed %></pre>
+              </td>
+              <td class="value">
+                <pre><%= uc(join ',', @{$route->methods // []}) || '*' %></pre>
+              </td>
+              <td class="value">
+                % my $name = $route->name;
+                % my $class = $route->has_custom_name ? 'name-custom' : 'name-generated';
+                <span class="badge <%= $class %>"><%= $name %></span>
+              </td>
+            </tr>
+            % $depth++;
+            %= $walk->($walk, $_, $depth) for @{$route->children};
+            % $depth--;
+          % end
+          <table>
+            <thead>
+              <tr>
+                <th>Pattern</th>
+                <th>Methods</th>
+                <th>Name</th>
               </tr>
-              % $depth++;
-              %= $walk->($walk, $_, $depth) for @{$route->children};
-              % $depth--;
-            % end
-            <table class="striped-grey">
-              <thead>
-                <tr>
-                  <th>Pattern</th>
-                  <th>Methods</th>
-                  <th>Name</th>
-                </tr>
-              </thead>
-              %= $walk->($walk, $_, 0) for @{app->routes->children};
-            </table>
-          </div>
-        % }
-      </div>
-      <div class="mb-3">
-        <div id="request" class="box no-padding no-bottom-border border-radius-top">
-          <table class="striped fixed-table">
+            </thead>
+            %= $walk->($walk, $_, 0) for @{app->routes->children};
+          </table>
+        </div>
+      % }
+      <div class="mojo-card">
+        <div class="mojo-bar">Request</div>
+        <div id="request">
+          <table class="request-table">
             % my $req = $c->req;
             %= $kv->('Request ID' => $req->request_id)
             %= $kv->(Method => $req->method)
@@ -219,9 +238,9 @@
             % }
           </table>
         </div>
-        <div id="more" class="box no-padding no-top-border border-radius-bottom">
+        <div id="more">
           <div id="infos" class="collapse">
-            <table class="striped fixed-table">
+            <table class="request-table">
               %= $kv->(Perl => "$^V ($^O)")
               % my $version  = $Mojolicious::VERSION;
               % my $codename = $Mojolicious::CODENAME;
@@ -243,19 +262,16 @@
           %= $tap->('#infos')
         </div>
       </div>
-      <div>
-        % if (@{app->log->history}) {
-          % my $log = app->log;
-          <div class="mojo-terminal">
-            <div class="mojo-terminal-bar">Log</div>
-            <pre><%= tag span => (class => "mojo-log-$_->[1]") => scalar colorstrip $log->format->(@$_) for @{$log->history} %></pre>
-          </div>
+      <div class="mojo-panel mojo-terminal">
+        <div class="mojo-bar">Log</div>
+        % my $log = app->log;
+        % if (@{$log->history}) {
+          <pre><%= tag span => (class => "mojo-log-$_->[1]") => scalar colorstrip $log->format->(@$_) for @{$log->history} %></pre>
         % }
         % else {
-          <div class="alert alert-warning" role="alert">
-            The application log appears to be empty, perhaps the log level <b><%= app->log->level %></b> is too
-            high?
-          </div>
+          <p>
+            The application log appears to be empty, perhaps the log level <b><%= $log->level %></b> is too high?
+          </p>
         % }
       </div>
     </main>

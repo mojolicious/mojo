@@ -210,7 +210,7 @@ html[data-bs-theme=light] .mojo-card {
   color: #b4bfd1;
   width: 40%;
 }
-.mojo-frames > table tr:first-child .frame-name {
+.mojo-frames > table tr:first-child .frame-file {
   color: #eee;
 }
 .mojo-log-debug, .mojo-log-trace {

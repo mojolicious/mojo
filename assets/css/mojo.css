@@ -15,7 +15,7 @@ html {
   height: 100%;
 }
 html[data-bs-theme=dark] {
-  --bs-body-bg: #282c34;
+  --bs-body-bg: #232a34;
   --mojo-bg: #12161c;
   --mojo-border-muted: #222831;
   --mojo-border: #3a424d;

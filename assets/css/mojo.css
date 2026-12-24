@@ -7,6 +7,7 @@ html {
   --mojo-fg-empty: #6e7781;
   --mojo-fg-muted: #57606a;
   --mojo-fg: #1f2328;
+  --mojo-navbar: #1f2228;
   --mojo-panel-bar: #1f2228;
   --mojo-panel-hover: #2f343e;
   --mojo-panel-line: #353a44;
@@ -15,18 +16,19 @@ html {
 }
 html[data-bs-theme=dark] {
   --bs-body-bg: #282c34;
-  --mojo-bg: #17191e;
-  --mojo-border-muted: rgb(255 255 255 / 0.04);
-  --mojo-border: #2b303a;
-  --mojo-card: rgb(255 255 255 / 0.03);
+  --mojo-bg: #12161c;
+  --mojo-border-muted: #222831;
+  --mojo-border: #3a424d;
+  --mojo-card: #181d25;
   --mojo-error: #f0717b;
   --mojo-fg-empty: #959ca8;
   --mojo-fg-muted: #959ca8;
-  --mojo-fg: #dfe3ea;
-  --mojo-panel-bar: #1a1d23;
-  --mojo-panel-hover: #1c2027;
-  --mojo-panel-line: #23272f;
-  --mojo-panel: #0e1014;
+  --mojo-fg: #e6edf3;
+  --mojo-navbar: #0c0f14;
+  --mojo-panel-bar: #1f252e;
+  --mojo-panel-hover: #1f252e;
+  --mojo-panel-line: #2a313b;
+  --mojo-panel: #181d25;
 }
 body {
   background-color: var(--mojo-bg);
@@ -104,7 +106,7 @@ th {
   width: 3.25rem;
 }
 .mojobar {
-  background-color: #1f2228;
+  background-color: var(--mojo-navbar);
 }
 .mojobar #navbarNav .nav-link {
   color: #bbb;
@@ -139,15 +141,21 @@ th {
 }
 html[data-bs-theme=dark] .mojo-card {
   --mojo-section-bg: hsl(var(--mojo-hue) 80% 65% / 0.12);
-  --mojo-section-border: hsl(var(--mojo-hue) 80% 65% / 0.3);
+  --mojo-section-border: hsl(var(--mojo-hue) 14% 28%);
   --mojo-section-fg: hsl(var(--mojo-hue) 75% 76%);
   --mojo-section-hover: hsl(var(--mojo-hue) 80% 65% / 0.06);
   --mojo-section-label: hsl(var(--mojo-hue) 35% 74%);
-  border-color: hsl(var(--mojo-hue) 35% 75% / 0.3);
+  border-color: var(--mojo-section-border);
 }
-/* Glass catches the light at the top */
-html[data-bs-theme=dark] .mojo-card .mojo-bar {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
+/* Glass, the gradient has no hard edges */
+html[data-bs-theme=dark] :is(.error, .failed-request, .mojo-bar) {
+  background-image: linear-gradient(rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.02) 45%, transparent 65%, rgb(1 4 9 / 0.04));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+html[data-bs-theme=dark] :is(.error, .failed-request) {
+  background-color: #232a34;
+  border-color: var(--mojo-border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2px 5px rgb(1 4 9 / 0.3);
 }
 #headers {
   --mojo-hue: 212;
@@ -230,6 +238,9 @@ html[data-bs-theme=dark] .mojo-panel {
   background-color: var(--mojo-panel-bar);
   border: 0;
   color: #959ca8;
+}
+html[data-bs-theme=dark] .mojo-panel .mojo-bar {
+  border-bottom: 1px solid var(--mojo-panel-line);
 }
 .mojo-panel .tap {
   border-top: 1px solid var(--mojo-panel-line);

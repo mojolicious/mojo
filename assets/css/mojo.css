@@ -39,7 +39,7 @@ main {
   overflow-wrap: break-word;
   word-wrap: break-word;
 }
-pre, .failed-path, .line-number, .mojo-frames td {
+pre, .line-number, .mojo-frames td {
   font: 14px/1.5 SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
 }
 pre {
@@ -73,39 +73,18 @@ th {
 }
 .error {
   color: var(--mojo-error);
-  font-size: 1rem;
 }
 /* The main element of the page is embossed, everything else stays flat */
 .error, .failed-request {
   background: linear-gradient(#2b303a, #1d2026);
   border-bottom: 1px solid #14161a;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 2px 5px rgb(0 0 0 / 0.35);
+  font-size: 1rem;
   padding: 0.9rem 0.75rem;
   position: relative;
 }
-.failed-hint {
-  font-size: 0.8125rem;
-  margin-left: auto;
-}
-.failed-method {
-  background-color: rgb(229 192 123 / 0.15);
-  border-radius: .25rem;
-  box-shadow: inset 0 0 0 1px rgb(229 192 123 / 0.4);
-  color: #e5c07b;
-  font: 12px/1.5 SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
-  padding: 0.1rem 0.5rem;
-}
-.failed-path {
-  color: #e5c07b;
-  font-size: 1rem;
-  overflow-wrap: anywhere;
-}
 .failed-request {
-  align-items: center;
-  color: #959ca8;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
+  color: #e5c07b;
 }
 .important {
   background-color: rgba(240, 113, 123, .12);
@@ -505,7 +484,7 @@ html[data-bs-theme=dark] .mojo-panel {
 
 /* Names and values no longer fit next to each other */
 @media (max-width: 767.98px) {
-  .error, .failed-path {
+  .error, .failed-request {
     font-size: 0.875rem;
   }
   .mojo-frames tr {

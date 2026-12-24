@@ -266,8 +266,7 @@ subtest '"debug.html.ep" request' => sub {
 subtest '"debug.html.ep" routes' => sub {
   $t->get_ok('/does_not_exist')
     ->status_is(404)
-    ->text_is('.failed-method'     => 'GET')
-    ->text_is('.failed-path'       => '/does_not_exist')
+    ->text_is('.failed-request'    => 'No route could generate a response for GET /does_not_exist')
     ->text_is('.route-placeholder' => '<name:num>')
     ->text_is('#routes pre.empty'  => '*');
 

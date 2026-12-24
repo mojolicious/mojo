@@ -232,13 +232,8 @@
           % }
         % end
         <div id="routes" class="mojo-panel" role="region" aria-label="Routes">
-          <div class="failed-request">
-            <span class="failed-method"><%= $c->req->method %></span>
-            <span class="failed-path"><%= $c->req->url->path->to_route %></span>
-            <span class="failed-hint">
-              None of these routes could generate a response, maybe you need to add a new one?
-            </span>
-          </div>
+          % my $request = $c->req->method . ' ' . $c->req->url->path->to_route;
+          <pre class="failed-request">No route could generate a response for <%= $request %></pre>
           <input type="search" class="route-filter" placeholder="Filter by path, method or name"
             aria-label="Filter routes" autocomplete="off">
           <div class="route-list">

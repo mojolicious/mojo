@@ -28,7 +28,7 @@ get '/res5' => sub {
 };
 
 get '/res6' => sub ($c) {
-  $c->render(inline => '% die "Hello World!";');
+  $c->render(inline => "a\n% die;\nb\n");
 };
 
 get '/res7' => sub ($c) {

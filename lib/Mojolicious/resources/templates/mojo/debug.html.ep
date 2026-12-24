@@ -202,11 +202,15 @@
             % my $regex = (regexp_pattern $pattern->regex)[0];
             % my $methods = uc join ', ', @{$route->methods // []};
             % my $name = $route->name;
-            <tr data-bs-toggle="tooltip" data-bs-html="true" data-bs-title="<b>Regex:</b> <code><%= $regex %></code>"
-              data-depth="<%= $depth %>" data-route="<%= "$path $methods $name" %>" style="--depth: <%= $depth %>">
+            <tr data-depth="<%= $depth %>" data-route="<%= "$path $methods $name" %>" style="--depth: <%= $depth %>">
               <td class="route-pattern">
                 % my @parts = split /(<[^>]+>|[:#*]\w+)/, $unparsed;
-                <pre><%= /^[<:#*]/ ? tag(span => (class => 'route-placeholder') => $_) : $_ for @parts %></pre>
+                <details>
+                  <summary>
+                    <pre><%= /^[<:#*]/ ? tag(span => (class => 'route-placeholder') => $_) : $_ for @parts %></pre>
+                  </summary>
+                  <pre class="route-regex"><%= $regex %></pre>
+                </details>
               </td>
               <td class="value">
                 %= tag 'pre', $methods ? () : (class => 'empty'), $methods || '*'
@@ -218,32 +222,36 @@
             </tr>
           % }
         % end
-        <div id="routes" class="mojo-card">
-          <div class="mojo-bar">Routes</div>
-          <p>
-            None of these routes could generate a response for your
-            <code><%= $c->req->method %></code> request for
-            <code><%= $c->req->url->path->to_route %></code>, maybe you need
-            to add a new one?
-          </p>
+        <div id="routes" class="mojo-panel" role="region" aria-label="Routes">
+          <div class="failed-request">
+            <span class="failed-method"><%= $c->req->method %></span>
+            <span class="failed-path"><%= $c->req->url->path->to_route %></span>
+            <span class="failed-hint">
+              None of these routes could generate a response, maybe you need to add a new one?
+            </span>
+          </div>
           <input type="search" class="route-filter" placeholder="Filter by path, method or name"
             aria-label="Filter routes" autocomplete="off">
-          <table>
-            <thead>
-              <tr>
-                <th>Pattern</th>
-                <th>Methods</th>
-                <th>Name</th>
-              </tr>
-            </thead>
-            %= $rows->(splice @routes, 0, 15)
-          </table>
+          <div class="route-list">
+            <table>
+              <thead>
+                <tr>
+                  <th>Pattern</th>
+                  <th>Methods</th>
+                  <th>Name</th>
+                </tr>
+              </thead>
+              %= $rows->(splice @routes, 0, 15)
+            </table>
+            % if (@routes) {
+              <div id="more-routes" class="collapse">
+                <table>
+                  %= $rows->(@routes)
+                </table>
+              </div>
+            % }
+          </div>
           % if (@routes) {
-            <div id="more-routes" class="collapse">
-              <table>
-                %= $rows->(@routes)
-              </table>
-            </div>
             %= $tap->('#more-routes', scalar @routes)
           % }
         </div>

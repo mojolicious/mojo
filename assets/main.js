@@ -1,7 +1,8 @@
 import 'bootstrap/dist/css/bootstrap.css';
 import './css/highlight-mojo-dark.css';
 import './css/mojo.css';
-import {Tooltip} from 'bootstrap';
+import 'bootstrap/js/dist/collapse';
+import 'bootstrap/js/dist/dropdown';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
@@ -19,10 +20,6 @@ for (const [name, language] of Object.entries(languages)) {
   hljs.registerLanguage(name, language);
 }
 hljs.highlightAll();
-
-for (const tooltip of document.querySelectorAll('[data-bs-toggle="tooltip"]')) {
-  new Tooltip(tooltip);
-}
 
 const toggle = document.querySelector('.theme-toggle');
 toggle.addEventListener('click', () => {

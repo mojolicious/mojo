@@ -247,20 +247,24 @@ subtest '"debug.html.ep" request' => sub {
 subtest '"debug.html.ep" routes' => sub {
   $t->get_ok('/does_not_exist')
     ->status_is(404)
+    ->text_is('.failed-method'     => 'GET')
+    ->text_is('.failed-path'       => '/does_not_exist')
     ->text_is('.route-placeholder' => '<name:num>')
     ->text_is('#routes pre.empty'  => '*');
 
   my $app = Mojolicious->new(mode => 'development');
   $app->log->level('fatal');
-  $app->routes->get("/route$_") for 1 .. 13;
+  $app->routes->get("/route$_") for 1 .. 12;
+  $app->routes->get('/regex/:foo' => [foo => qr/[^<]+/]);
   $app->routes->any('/parent')->get('/:child')->name('nested');
   my $t = Test::Mojo->new($app);
 
   subtest 'Few routes' => sub {
     $t->get_ok('/does_not_exist')
       ->status_is(404)
-      ->element_count_is('#routes > table tr[data-route]', 15)
+      ->element_count_is('.route-list > table tr[data-route]', 15)
       ->element_exists('[data-depth=1][data-route="/parent/:child GET nested"]')
+      ->text_like('[data-route^="/regex"] .route-regex' => qr/\Q[^<]+\E/)
       ->element_exists('.route-filter')
       ->element_exists_not('#more-routes');
   };
@@ -269,8 +273,8 @@ subtest '"debug.html.ep" routes' => sub {
     $app->routes->get('/one_too_many');
     $t->get_ok('/does_not_exist')
       ->status_is(404)
-      ->element_count_is('#routes > table tr[data-route]', 15)
-      ->element_count_is('#more-routes tr[data-route]',    1)
+      ->element_count_is('.route-list > table tr[data-route]', 15)
+      ->element_count_is('#more-routes tr[data-route]',        1)
       ->element_exists('.route-filter')
       ->text_is('button[data-bs-target=#more-routes] .tap-more' => 'Show 1 more')
       ->text_is('button[data-bs-target=#more-routes] .tap-less' => 'Show less');

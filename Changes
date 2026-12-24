@@ -219,6 +219,7 @@
     Transfer-Encoding header, which is not allowed by the specification.
   - Fixed a bug where route names were invisible on the development mode not found page.
   - Fixed a bug where the development mode not found and exception pages showed terminal color codes in the log.
+  - Fixed a bug where regular expressions containing "<" were cut off on the development mode not found page.
 
 9.55  2026-12-06
   - Added EXPERIMENTAL max_parts attribute to Mojo::Content::MultiPart.

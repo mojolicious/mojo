@@ -67,7 +67,6 @@ th {
 }
 .context-value {
   padding: 0.1rem 0.75rem;
-  width: 100%;
 }
 .empty {
   color: var(--mojo-fg-empty);
@@ -123,6 +122,7 @@ th {
   color: #959ca8;
   padding: 0.1rem 0.75rem;
   text-align: right;
+  width: 3.25rem;
 }
 .mojobar {
   background-color: #1f2228;
@@ -205,6 +205,7 @@ html[data-bs-theme=light] .mojo-card {
   table-layout: fixed;
 }
 .mojo-frames td {
+  font-size: 13px;
   padding: 0.1rem 0.75rem;
 }
 .mojo-frames .frame-file {
@@ -214,10 +215,11 @@ html[data-bs-theme=light] .mojo-card {
   white-space: nowrap;
 }
 .mojo-frames .frame-name {
+  color: #b4bfd1;
   width: 40%;
 }
-.mojo-frames .line-number {
-  width: 3.25rem;
+.mojo-frames > table tr:first-child .frame-name {
+  color: #eee;
 }
 .mojo-log-debug, .mojo-log-trace {
   color: #959ca8;
@@ -252,12 +254,8 @@ html[data-bs-theme=dark] .mojo-panel {
 .mojo-panel .tap:hover {
   background-color: var(--mojo-panel-hover);
 }
-/* Margins inside are part of the height, or the transition would jump */
 .mojo-source {
-  display: flow-root;
-}
-.mojo-source table {
-  margin: 0.5rem 0;
+  padding: 0.5rem 0;
 }
 .mojo-terminal p, .mojo-terminal pre {
   margin: 0;
@@ -393,6 +391,31 @@ html[data-bs-theme=dark] .mojo-panel {
   color: #e5c07b;
   padding: 0.1rem 0 0.25rem;
 }
+.source-tabs {
+  border-bottom: 1px solid var(--mojo-panel-line);
+  display: flex;
+  gap: 1.25rem;
+  padding: 0 0.75rem;
+}
+.source-tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #959ca8;
+  font-size: 0.75rem;
+  margin-bottom: -1px;
+  padding: 0.55rem 0 0.45rem;
+}
+.source-tabs button:hover, .source-tabs .active {
+  color: #eee;
+}
+.source-tabs .active {
+  border-bottom-color: #959ca8;
+}
+.source-tabs button:focus-visible {
+  box-shadow: inset 0 0 0 2px #388bfd;
+  outline: 0;
+}
 .tap {
   background: none;
   border: 0;
@@ -472,6 +495,12 @@ html[data-bs-theme=dark] .mojo-panel {
 }
 [data-bs-theme=dark] .theme-toggle::before {
   transform: translateX(22px);
+}
+.trace-title {
+  border-top: 1px solid var(--mojo-panel-line);
+  color: #959ca8;
+  font-size: 0.75rem;
+  padding: 0.6rem 0.75rem 0;
 }
 
 /* Names and values no longer fit next to each other */

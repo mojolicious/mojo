@@ -121,62 +121,71 @@
         % end
         <div id="showcase" class="mojo-panel">
           <pre id="error" class="error"><%= $exception->message %></pre>
-          <div id="context" class="mojo-source collapse show">
-            <table>
-              % for my $line (@{$exception->lines_before}) {
-                %= $cv->($line->[0], $line->[1])
-              % }
-              % if (defined $exception->line->[1]) {
-                %= $cv->($exception->line->[0], $exception->line->[1], 1)
-              % }
-              % for my $line (@{$exception->lines_after}) {
-                %= $cv->($line->[0], $line->[1])
-              % }
-            </table>
-          </div>
-          % if (defined $exception->line->[2]) {
-            <div id="insight" class="mojo-source collapse">
+          <div class="tab-content">
+            % if (defined $exception->line->[2]) {
+              <div class="source-tabs" role="tablist" aria-label="Code preview">
+                <button type="button" class="active" role="tab" data-bs-toggle="tab" data-bs-target="#context"
+                  aria-controls="context" aria-selected="true">Template</button>
+                <button type="button" role="tab" data-bs-toggle="tab" data-bs-target="#insight" aria-controls="insight"
+                  aria-selected="false">Perl</button>
+              </div>
+            % }
+            <div id="context" class="mojo-source tab-pane active">
               <table>
                 % for my $line (@{$exception->lines_before}) {
-                  %= $cv->($line->[0], $line->[2])
+                  %= $cv->($line->[0], $line->[1])
                 % }
-                %= $cv->($exception->line->[0], $exception->line->[2], 1)
+                % if (defined $exception->line->[1]) {
+                  %= $cv->($exception->line->[0], $exception->line->[1], 1)
+                % }
                 % for my $line (@{$exception->lines_after}) {
-                  %= $cv->($line->[0], $line->[2])
+                  %= $cv->($line->[0], $line->[1])
                 % }
               </table>
             </div>
-            %= $tap->('.mojo-source')
-          % }
-        </div>
-        % if (my @frames = @{$exception->frames}) {
-          % my $number = 0;
-          % my $table = begin
-            <table>
-              % for my $frame (@_) {
-                <tr>
-                  <td class="line-number"><%= ++$number %></td>
-                  <td class="frame-name"><%= $frame->[3] %></td>
-                  <td class="frame-file"><%= $frame->[1] %><span>:<%= $frame->[2] %></span></td>
-                </tr>
-              % }
-            </table>
-          % end
-          <div id="trace" class="mojo-panel">
-            <div class="mojo-bar">Stack trace</div>
-            <div class="mojo-frames">
-              %= $table->(splice @frames, 0, 5)
-              % if (@frames) {
-                <div id="frames" class="collapse">
-                  %= $table->(@frames)
-                </div>
-              % }
-            </div>
-            % if (@frames) {
-              %= $tap->('#frames', scalar @frames)
+            % if (defined $exception->line->[2]) {
+              <div id="insight" class="mojo-source tab-pane">
+                <table>
+                  % for my $line (@{$exception->lines_before}) {
+                    %= $cv->($line->[0], $line->[2])
+                  % }
+                  %= $cv->($exception->line->[0], $exception->line->[2], 1)
+                  % for my $line (@{$exception->lines_after}) {
+                    %= $cv->($line->[0], $line->[2])
+                  % }
+                </table>
+              </div>
             % }
           </div>
-        % }
+          % if (my @frames = @{$exception->frames}) {
+            % my $number = 0;
+            % my $table = begin
+              <table>
+                % for my $frame (@_) {
+                  <tr>
+                    <td class="line-number"><%= ++$number %></td>
+                    <td class="frame-name"><%= $frame->[3] %></td>
+                    <td class="frame-file"><%= $frame->[1] %><span>:<%= $frame->[2] %></span></td>
+                  </tr>
+                % }
+              </table>
+            % end
+            <div id="trace">
+              <div class="trace-title">Stack trace</div>
+              <div class="mojo-frames">
+                %= $table->(splice @frames, 0, 5)
+                % if (@frames) {
+                  <div id="frames" class="collapse">
+                    %= $table->(@frames)
+                  </div>
+                % }
+              </div>
+              % if (@frames) {
+                %= $tap->('#frames', scalar @frames)
+              % }
+            </div>
+          % }
+        </div>
       % }
       % else {
         <div class="mojo-title" role="alert">

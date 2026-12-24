@@ -213,6 +213,25 @@ subtest '"debug.html.ep" log' => sub {
   };
 };
 
+subtest '"debug.html.ep" code preview' => sub {
+  subtest 'Template and generated Perl code' => sub {
+    $t->get_ok('/dead_template')
+      ->status_is(500)
+      ->text_is('.source-tabs button[data-bs-target=#context].active' => 'Template')
+      ->text_is('.source-tabs button[data-bs-target=#insight]'        => 'Perl')
+      ->text_like('#context.active .important code'       => qr/^% die/)
+      ->text_like('#insight:not(.active) .important code' => qr/^ die/);
+  };
+
+  subtest 'Only one source' => sub {
+    $t->get_ok('/dead_action')
+      ->status_is(500)
+      ->element_exists('#context.active .important')
+      ->element_exists_not('.source-tabs')
+      ->element_exists_not('#insight');
+  };
+};
+
 subtest '"debug.html.ep" stack trace' => sub {
   subtest 'Many frames' => sub {
     $t->get_ok('/dead_helper')

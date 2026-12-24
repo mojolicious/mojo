@@ -28,6 +28,10 @@ get '/res5' => sub {
 };
 
 get '/res6' => sub ($c) {
+  $c->render(inline => '% die "Hello World!";');
+};
+
+get '/res7' => sub ($c) {
   $c->write_sse({text => 'hello'});
   $c->write_sse({text => 'world'});
   $c->finish;

@@ -177,6 +177,8 @@ subtest '"debug.html.ep" route suggestion' => sub {
     ->element_exists('nav')
     ->element_exists('script[src^=/mojo/mojo.js?v=][type=module]')
     ->element_exists('.badge.text-bg-secondary')
+    ->element_exists('#infos.collapse')
+    ->element_exists('button[data-bs-target=#infos]')
     ->content_like(qr!/does_not_exist!);
 };
 

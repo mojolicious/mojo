@@ -11,7 +11,6 @@ main {
   word-wrap: break-word;
 }
 .navbar {
-  --bs-navbar-padding-x: 1rem;
   --bs-navbar-padding-y: .5rem;
 }
 :not(pre) > code {
@@ -19,33 +18,41 @@ main {
   border: solid #cce4ff 1px;
   border-radius: .25rem;
   color: #333;
-  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
-  padding: 0.4em;
+  font: 13px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  padding: 0.15rem 0.4rem;
 }
 h2 {
   font-weight: 300;
-  font-size: 2em;
+  font-size: 1.5rem;
+  margin-bottom: 0.25rem;
 }
 pre {
-  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+  font: 14px/1.5 SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
   margin: 0;
   white-space: pre-wrap;
 }
 pre > code {
   display: block;
-  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
-  margin-bottom: 0.7em;
-  margin-top: 0.7em;
+  font: inherit;
 }
 table {
   border-collapse: collapse;
   width: 100%;
 }
 td {
-  padding: 0.5em;
+  font-size: 0.875rem;
+  padding: 0.4rem 0.75rem;
+  vertical-align: baseline;
 }
 th {
-  padding-left: 1em;
+  color: #57606a;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.4rem 0.75rem;
+}
+.alert {
+  --bs-alert-padding-x: 0.75rem;
+  --bs-alert-padding-y: 0.6rem;
 }
 .border-radius-bottom {
   border-radius: 0 0 .25rem .25rem;
@@ -60,24 +67,22 @@ th {
   background-color: #fff;
   border: 1px solid #e1e4e8;
   overflow: hidden;
-  padding: 1em;
+  padding: 0.75rem;
   width: 100%;
 }
 .code {
-  background-color: #282c34;;
   background: url(../../lib/Mojolicious/resources/public/mojo/pinstripe-dark.png);
   color: #eee;
   text-shadow: #333 0 1px 0;
 }
 .context-value {
-  padding: 0;
-  padding-left: 1em;
+  padding: 0.1rem 0.75rem;
+  width: 100%;
 }
 .error {
   color: #fff;
-  font: 1.5em 'Helvetica Neue', Helvetica, sans-serif;
-  font-weight: 300;
-  margin: 0;
+  font: 300 1.375rem/1.3 'Helvetica Neue', Helvetica, sans-serif;
+  margin-bottom: 0.5rem;
 }
 .fixed-table {
   table-layout: fixed;
@@ -86,7 +91,12 @@ th {
   background-color: rgba(47, 48, 50, .75);
  }
 .key {
-  width: 20%;
+  color: #57606a;
+  width: 14rem;
+}
+.line-number {
+  padding: 0.1rem 0.75rem;
+  text-align: right;
 }
 .mojobar {
   background-color: #1a1a1a;
@@ -97,58 +107,27 @@ th {
 .mojobar #navbarNav .nav-link:hover {
   color: #fff;
 }
-.mojobar #navbarNav input[type=search] {
-  background-color: #3a3a3a;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 3px;
-  color: #eee;
-  padding: 6px;
-  margin-left: 1em;
-  transition: all 0.15s;
-}
-.mojobar #navbarNav input[type="search"]:focus {
-  background-color: #fff;
-  color: #111;
-  outline: 0;
-}
-.mojo-divider {
-  padding-bottom: 1em;
-}
-.mojo-copy {
-  font-size: 12px;
-}
-.mojo-copy, .mojo-copy a {
-  color: #777;
-}
 .mojo-footer {
   background: url(../../lib/Mojolicious/resources/public/mojo/pinstripe-light.png);
   background-color: #f2ece9;
   box-shadow: inset 0 10px 10px -5px #ddd;
+  font-size: 12px;
+}
+.mojo-footer, .mojo-footer a {
   color: #666;
 }
 .mojo-footer a:hover {
   color: #000;
   text-decoration: none;
 }
-.mojo-social a {
-  color: #666;
-  font-size: 1.5em;
-  padding: 0.2em;
-}
 .mojo-terminal {
   background-color: #282c34;
   border: 0;
   border-radius: .25rem;
-  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
-  padding: 1em;
-  width: 100%;
+  padding: 0.75rem;
 }
 .mojo-terminal > code {
   color: #eee;
-  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
-  line-height: 1.5em;
-  text-align: left;
-  white-space: pre-wrap;
 }
 .no-bottom-border {
   border-bottom: 0;
@@ -160,7 +139,7 @@ th {
   border-top: 0;
 }
 .padded-content {
-  padding: 1em;
+  padding: 0.75rem;
 }
 .striped tr:nth-child(odd) .value {
   background-color: #ddeeff;
@@ -178,11 +157,31 @@ th {
   border-top: solid #e1e4e8 1px;
 }
 .tap {
-  font: 0.5em Verdana, sans-serif;
-  padding: 20px;
-  text-align: center;
+  background: none;
+  border: 0;
+  color: #57606a;
+  display: block;
+  font-size: 0.75rem;
+  padding: 0.5rem;
+  width: 100%;
 }
-.tap-border-top, #infos {
+.tap:hover {
+  background-color: #f6f8fa;
+}
+.tap:focus-visible {
+  box-shadow: inset 0 0 0 2px #0969da;
+  outline: 0;
+}
+.tap.collapsed .tap-less, .tap:not(.collapsed) .tap-more {
+  display: none;
+}
+.code .tap {
+  color: #bbb;
+}
+.code .tap:hover {
+  background-color: rgba(47, 48, 50, .75);
+}
+#infos, #more .tap {
   border-top: 1px solid #e1e4e8;
 }
 .tooltip code {
@@ -190,15 +189,21 @@ th {
   border: 0;
   border-radius: 0;
   color: #eee;
-  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;;
+  font: 14px SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
   padding: 0;
 }
-.value {
-  padding: 1em;
-}
-.value pre {
-  padding-right: 1em;
-}
-.wide {
-  width: 100%;
+
+/* Names and values no longer fit next to each other */
+@media (max-width: 575.98px) {
+  .fixed-table, .fixed-table tbody, .fixed-table tr, .fixed-table td {
+    display: block;
+    width: 100%;
+  }
+  .fixed-table .key {
+    border-right: 0;
+    padding-bottom: 0;
+  }
+  .fixed-table tr:not(:first-of-type) .key {
+    padding-top: 0.6rem;
+  }
 }

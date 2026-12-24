@@ -16,6 +16,7 @@
   - Changed Mojo::EventEmitter so subscribers added while an event is being emitted are only called the next time it is
     emitted.
   - Updated Bootstrap to version 5.3.9 and highlight.js to version 11.13.0.
+  - Improved design of the development mode not found and exception pages.
   - Improved performance of Server-Sent Events and chunked messages.
   - Improved routing and rendering performance by keeping recently used entries in Mojo::Cache, so popular routes are
     not removed from the cache by many distinct paths, like "/user/:id" with many ids.

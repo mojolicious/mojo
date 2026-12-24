@@ -18,6 +18,7 @@
     emitted.
   - Updated Bootstrap to version 5.3.9 and highlight.js to version 11.13.0.
   - Improved design of the development mode not found and exception pages.
+  - Improved development mode not found page to only show the first 15 routes, with a filter to find all others.
   - Improved performance of Server-Sent Events and chunked messages.
   - Improved routing and rendering performance by keeping recently used entries in Mojo::Cache, so popular routes are
     not removed from the cache by many distinct paths, like "/user/:id" with many ids.

@@ -80,17 +80,28 @@
     </header>
     <main class="container flex-grow-1 py-3">
       % my $tap = begin
-        % my $target = shift;
+        % my ($target, $count) = @_;
         <button type="button" class="tap collapsed" data-bs-toggle="collapse" data-bs-target="<%= $target %>"
           aria-expanded="false">
-          tap for <span class="tap-more">more</span><span class="tap-less">less</span>
+          <span class="tap-more visually-hidden">Show <%= $count ? "$count more" : 'more' %></span>
+          <span class="tap-less visually-hidden">Show less</span>
+          <svg class="tap-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
         </button>
       % end
       % my $kv = begin
         % my ($key, $value) = @_;
         <tr>
-          <td class="key"><%= $key %>:</td>
-          <td class="value"><pre><%= $value %></pre></td>
+          <td class="key"><%= $key %></td>
+          <td class="value">
+            % if (ref $value) {
+              % chomp(my $dump = dumper $value);
+              % my $class = $dump eq '{}' || $dump eq '[]' ? 'nohighlight empty' : 'language-perl';
+              <pre><code class="<%= $class %>"><%= $dump %></code></pre>
+            % }
+            % else {
+              <pre><%= $value %></pre>
+            % }
+          </td>
         </tr>
       % end
       % if (my $exception = stash 'exception') {
@@ -162,7 +173,7 @@
               % }
             </div>
             % if (@frames) {
-              %= $tap->('#frames')
+              %= $tap->('#frames', scalar @frames)
             % }
           </div>
         % }
@@ -173,6 +184,40 @@
           This application is in <b>development</b> mode and will show internal information to help you with
           debugging.
         </div>
+        % my @routes;
+        % my $walk = sub {
+        %   my ($walk, $route, $depth, $path) = @_;
+        %   $path .= $route->pattern->unparsed // '';
+        %   push @routes, [$route, $depth, $path || '/'];
+        %   $walk->($walk, $_, $depth + 1, $path) for @{$route->children};
+        % };
+        % $walk->($walk, $_, 0, '') for @{app->routes->children};
+        % my $rows = begin
+          % for my $row (@_) {
+            % my ($route, $depth, $path) = @$row;
+            % my $pattern = $route->pattern;
+            % my $unparsed = $pattern->unparsed || '/';
+            % $unparsed = "+$unparsed" if $depth;
+            % $pattern->match('/', $route->is_endpoint && !$route->partial);
+            % my $regex = (regexp_pattern $pattern->regex)[0];
+            % my $methods = uc join ', ', @{$route->methods // []};
+            % my $name = $route->name;
+            <tr data-bs-toggle="tooltip" data-bs-html="true" data-bs-title="<b>Regex:</b> <code><%= $regex %></code>"
+              data-depth="<%= $depth %>" data-route="<%= "$path $methods $name" %>" style="--depth: <%= $depth %>">
+              <td class="route-pattern">
+                % my @parts = split /(<[^>]+>|[:#*]\w+)/, $unparsed;
+                <pre><%= /^[<:#*]/ ? tag(span => (class => 'route-placeholder') => $_) : $_ for @parts %></pre>
+              </td>
+              <td class="value">
+                %= tag 'pre', $methods ? () : (class => 'empty'), $methods || '*'
+              </td>
+              <td class="value">
+                % my $class = $route->has_custom_name ? 'name-custom' : 'name-generated';
+                <span class="badge <%= $class %>"><%= $name %></span>
+              </td>
+            </tr>
+          % }
+        % end
         <div id="routes" class="mojo-card">
           <div class="mojo-bar">Routes</div>
           <p>
@@ -181,31 +226,8 @@
             <code><%= $c->req->url->path->to_route %></code>, maybe you need
             to add a new one?
           </p>
-          % my $walk = begin
-            % my ($walk, $route, $depth) = @_;
-            % my $pattern = $route->pattern;
-            % my $unparsed = $pattern->unparsed || '/';
-            % $unparsed = "+$unparsed" if $depth;
-            % $pattern->match('/', $route->is_endpoint && !$route->partial);
-            % my $regex = (regexp_pattern $pattern->regex)[0];
-            <tr data-bs-toggle="tooltip" data-bs-html="true"
-              data-bs-title="<b>Regex:</b> <code><%= $regex %></code>">
-              <td class="value">
-                <pre><%= '  ' x $depth %><%= $unparsed %></pre>
-              </td>
-              <td class="value">
-                <pre><%= uc(join ',', @{$route->methods // []}) || '*' %></pre>
-              </td>
-              <td class="value">
-                % my $name = $route->name;
-                % my $class = $route->has_custom_name ? 'name-custom' : 'name-generated';
-                <span class="badge <%= $class %>"><%= $name %></span>
-              </td>
-            </tr>
-            % $depth++;
-            %= $walk->($walk, $_, $depth) for @{$route->children};
-            % $depth--;
-          % end
+          <input type="search" class="route-filter" placeholder="Filter by path, method or name"
+            aria-label="Filter routes" autocomplete="off">
           <table>
             <thead>
               <tr>
@@ -214,53 +236,67 @@
                 <th>Name</th>
               </tr>
             </thead>
-            %= $walk->($walk, $_, 0) for @{app->routes->children};
+            %= $rows->(splice @routes, 0, 15)
           </table>
+          % if (@routes) {
+            <div id="more-routes" class="collapse">
+              <table>
+                %= $rows->(@routes)
+              </table>
+            </div>
+            %= $tap->('#more-routes', scalar @routes)
+          % }
         </div>
       % }
-      <div class="mojo-card">
+      <div id="request" class="mojo-card">
         <div class="mojo-bar">Request</div>
-        <div id="request">
+        <table class="request-table">
+          % my $req = $c->req;
+          %= $kv->('Request ID' => $req->request_id)
+          %= $kv->(Method => $req->method)
+          % my $url = $req->url;
+          %= $kv->(URL => $url->to_string)
+          %= $kv->('Base URL' => $url->base->to_string)
+          %= $kv->(Parameters => $req->params->to_hash)
+          %= $kv->(Stash => $snapshot)
+          %= $kv->(Session => session)
+          %= $kv->(Version => $req->version)
+        </table>
+      </div>
+      <div id="headers" class="mojo-card">
+        <div class="mojo-bar">Headers</div>
+        <table class="request-table">
+          % for my $name (sort @{$req->headers->names}) {
+            % my $value = $req->headers->header($name);
+            %= $kv->($name, $value)
+          % }
+        </table>
+      </div>
+      <div id="more" class="mojo-card">
+        <div class="mojo-bar">Application</div>
+        <table class="request-table">
+          %= $kv->(Perl => "$^V ($^O)")
+          % my $version  = $Mojolicious::VERSION;
+          % my $codename = $Mojolicious::CODENAME;
+          %= $kv->(Mojolicious => "$version ($codename)")
+          %= $kv->(Home => app->home->to_string)
+        </table>
+        <div id="infos" class="collapse">
           <table class="request-table">
-            % my $req = $c->req;
-            %= $kv->('Request ID' => $req->request_id)
-            %= $kv->(Method => $req->method)
-            % my $url = $req->url;
-            %= $kv->(URL => $url->to_string)
-            %= $kv->('Base URL' => $url->base->to_string)
-            %= $kv->(Parameters => dumper $req->params->to_hash)
-            %= $kv->(Stash => dumper $snapshot)
-            %= $kv->(Session => dumper session)
-            %= $kv->(Version => $req->version)
-            % for my $name (sort @{$c->req->headers->names}) {
-              % my $value = $c->req->headers->header($name);
-              %= $kv->($name, $value)
-            % }
+            %= $kv->('Template paths' => app->renderer->paths)
+            %= $kv->('Template classes' => app->renderer->classes)
+            %= $kv->('Static paths' => app->static->paths)
+            %= $kv->('Static classes' => app->static->classes)
+            %= $kv->(Include => \@INC)
+            %= $kv->(Config => app->config)
+            %= $kv->(Moniker => app->moniker)
+            %= $kv->(Name => $0)
+            %= $kv->(Executable => $^X)
+            %= $kv->(PID => $$)
+            %= $kv->(Time => scalar localtime(time))
           </table>
         </div>
-        <div id="more">
-          <div id="infos" class="collapse">
-            <table class="request-table">
-              %= $kv->(Perl => "$^V ($^O)")
-              % my $version  = $Mojolicious::VERSION;
-              % my $codename = $Mojolicious::CODENAME;
-              %= $kv->(Mojolicious => "$version ($codename)")
-              %= $kv->(Home => app->home)
-              %= $kv->('Template paths' => dumper app->renderer->paths)
-              %= $kv->('Template classes' => dumper app->renderer->classes)
-              %= $kv->('Static paths' => dumper app->static->paths)
-              %= $kv->('Static classes' => dumper app->static->classes)
-              %= $kv->(Include => dumper \@INC)
-              %= $kv->(Config => dumper app->config)
-              %= $kv->(Moniker => app->moniker)
-              %= $kv->(Name => $0)
-              %= $kv->(Executable => $^X)
-              %= $kv->(PID => $$)
-              %= $kv->(Time => scalar localtime(time))
-            </table>
-          </div>
-          %= $tap->('#infos')
-        </div>
+        %= $tap->('#infos')
       </div>
       <div class="mojo-panel mojo-terminal">
         <div class="mojo-bar">Log</div>

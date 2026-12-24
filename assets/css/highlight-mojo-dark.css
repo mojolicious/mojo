@@ -8,12 +8,12 @@
 .hljs-literal,
 .hljs-section,
 .hljs-link {
-  color:#fcf0a4;
+  color:var(--hl-keyword, #fcf0a4);
 }
 
 .hljs,
 .hljs-subst {
-  color:#b4bfd1;
+  color:var(--hl-text, #b4bfd1);
 }
 
 .hljs-string,
@@ -28,14 +28,14 @@
 .hljs-variable,
 .hljs-template-tag,
 .hljs-template-variable {
-  color: #9daa7e;
+  color: var(--hl-string, #9daa7e);
 }
 
 .hljs-comment,
 .hljs-quote,
 .hljs-deletion,
 .hljs-meta {
-  color:#959ca8;
+  color:var(--hl-comment, #959ca8);
 }
 
 .hljs-keyword,
@@ -48,7 +48,7 @@
 .hljs-name,
 .hljs-strong {
   font-weight: bold;
-  color:#d5b57c;
+  color:var(--hl-keyword, #d5b57c);
 }
 
 .hljs-emphasis {

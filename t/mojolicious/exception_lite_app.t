@@ -129,6 +129,8 @@ get '/reuse/exception' => {foo => 'bar'} => sub { die "Reusable exception.\n" };
 
 get '/custom' => sub { die "CUSTOM\n" };
 
+any '/user/<name:num>' => sub { shift->render(text => 'User') };
+
 get '/txt/exception' => sub {
   my $c = shift;
   $c->exception_format('txt')->res->headers->header('X-Text' => $c->exception_format);
@@ -228,6 +230,50 @@ subtest '"debug.html.ep" stack trace' => sub {
       ->text_is('.frame-file span' => ':23')
       ->element_exists_not('#frames')
       ->element_exists_not('button[data-bs-target=#frames]');
+  };
+};
+
+subtest '"debug.html.ep" request' => sub {
+  $t->get_ok('/does_not_exist?foo=bar')
+    ->status_is(404)
+    ->text_is('#headers .mojo-bar' => 'Headers')
+    ->text_is('#more .mojo-bar'    => 'Application')
+    ->element_count_is('#more > table tr', 3)
+    ->element_exists('#infos tr')
+    ->text_like('#request code.language-perl' => qr/"foo" => "bar"/)
+    ->text_is('#request code.nohighlight.empty' => '{}');
+};
+
+subtest '"debug.html.ep" routes' => sub {
+  $t->get_ok('/does_not_exist')
+    ->status_is(404)
+    ->text_is('.route-placeholder' => '<name:num>')
+    ->text_is('#routes pre.empty'  => '*');
+
+  my $app = Mojolicious->new(mode => 'development');
+  $app->log->level('fatal');
+  $app->routes->get("/route$_") for 1 .. 13;
+  $app->routes->any('/parent')->get('/:child')->name('nested');
+  my $t = Test::Mojo->new($app);
+
+  subtest 'Few routes' => sub {
+    $t->get_ok('/does_not_exist')
+      ->status_is(404)
+      ->element_count_is('#routes > table tr[data-route]', 15)
+      ->element_exists('[data-depth=1][data-route="/parent/:child GET nested"]')
+      ->element_exists('.route-filter')
+      ->element_exists_not('#more-routes');
+  };
+
+  subtest 'Many routes' => sub {
+    $app->routes->get('/one_too_many');
+    $t->get_ok('/does_not_exist')
+      ->status_is(404)
+      ->element_count_is('#routes > table tr[data-route]', 15)
+      ->element_count_is('#more-routes tr[data-route]',    1)
+      ->element_exists('.route-filter')
+      ->text_is('button[data-bs-target=#more-routes] .tap-more' => 'Show 1 more')
+      ->text_is('button[data-bs-target=#more-routes] .tap-less' => 'Show less');
   };
 };
 

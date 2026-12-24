@@ -78,7 +78,7 @@
         </div>
       </nav>
     </header>
-    <main class="container flex-grow-1 py-3">
+    <main class="container flex-grow-1 pt-3">
       % my $tap = begin
         % my ($target, $count) = @_;
         <button type="button" class="tap collapsed" data-bs-toggle="collapse" data-bs-target="<%= $target %>"
@@ -323,7 +323,7 @@
         % }
       </div>
     </main>
-    <footer class="mojo-footer p-3 text-center">
+    <footer class="mojo-footer pb-4 pt-2 px-3 text-center">
       &copy; Sebastian Riedel and the
       <a href="https://docs.mojolicious.org/Mojolicious#AUTHORS">Mojolicious contributors</a>.
     </footer>

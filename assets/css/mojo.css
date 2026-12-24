@@ -1,6 +1,6 @@
 html {
   --mojo-bg: #f6f8fa;
-  --mojo-border-muted: #eaeef2;
+  --mojo-border-muted: #f3f5f8;
   --mojo-border: #d8dee4;
   --mojo-card: #fff;
   --mojo-error: #e39aa0;
@@ -16,7 +16,8 @@ html {
 html[data-bs-theme=dark] {
   --bs-body-bg: #282c34;
   --mojo-bg: #17191e;
-  --mojo-border-muted: rgb(255 255 255 / 0.08);
+  --mojo-border-muted: rgb(255 255 255 / 0.04);
+  --mojo-border: #2b303a;
   --mojo-card: rgb(255 255 255 / 0.03);
   --mojo-error: #f0717b;
   --mojo-fg-empty: #959ca8;
@@ -115,7 +116,7 @@ th {
   color: #eee;
 }
 .key {
-  color: var(--mojo-section-label);
+  color: var(--mojo-fg-muted);
   width: 14rem;
 }
 .line-number {
@@ -163,7 +164,6 @@ html[data-bs-theme=dark] .mojo-card {
   --mojo-section-fg: hsl(var(--mojo-hue) 75% 76%);
   --mojo-section-hover: hsl(var(--mojo-hue) 80% 65% / 0.06);
   --mojo-section-label: hsl(var(--mojo-hue) 35% 74%);
-  border-color: var(--mojo-section-border);
 }
 #headers {
   --mojo-hue: 212;
@@ -238,7 +238,7 @@ html[data-bs-theme=light] .mojo-card {
   color: #eee;
 }
 html[data-bs-theme=dark] .mojo-panel {
-  border: 1px solid #2b303a;
+  border: 1px solid var(--mojo-border);
 }
 .mojo-panel .mojo-bar {
   background-color: var(--mojo-panel-bar);

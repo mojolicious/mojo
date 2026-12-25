@@ -206,10 +206,9 @@
             % my ($route, $depth, $path) = @$row;
             % my $pattern = $route->pattern;
             % my $unparsed = $pattern->unparsed || '/';
-            % $unparsed = "+$unparsed" if $depth;
             % $pattern->match('/', $route->is_endpoint && !$route->partial);
             % my $regex = (regexp_pattern $pattern->regex)[0];
-            % my $methods = uc join ', ', @{$route->methods // []};
+            % my $methods = $route->is_websocket ? 'WebSocket' : uc join ', ', @{$route->methods // []};
             % my $name = $route->name;
             <tr data-depth="<%= $depth %>" data-route="<%= "$path $methods $name" %>" style="--depth: <%= $depth %>">
               <td class="route-pattern">

@@ -308,6 +308,7 @@ html[data-bs-theme=dark] .mojo-panel .mojo-bar {
   width: 45%;
 }
 #routes td:nth-child(2), #routes th:nth-child(2) {
+  padding-right: 0;
   width: 25%;
 }
 /* Matching routes are always visible */
@@ -338,8 +339,10 @@ html[data-bs-theme=dark] .mojo-panel .mojo-bar {
 .route-list {
   padding-bottom: 0.5rem;
 }
+/* One guide line for every parent */
 .route-pattern {
-  padding-left: calc(0.75rem + var(--depth) * 1rem);
+  background: repeating-linear-gradient(90deg, #4a5261 0 1px, transparent 1px 1.25rem) no-repeat 1rem 0 / calc(var(--depth) * 1.25rem) 100%;
+  padding-left: calc(0.75rem + var(--depth) * 1.25rem);
 }
 .route-pattern details::details-content {
   display: grid;

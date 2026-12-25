@@ -297,6 +297,13 @@ subtest '"debug.html.ep" routes' => sub {
       ->text_is('button[data-bs-target=#more-routes] .tap-more' => 'Show 1 more')
       ->text_is('button[data-bs-target=#more-routes] .tap-less' => 'Show less');
   };
+
+  subtest 'WebSocket route' => sub {
+    $app->routes->websocket('/socket')->name('socket');
+    $t->get_ok('/does_not_exist')
+      ->status_is(404)
+      ->text_is('[data-route="/socket WebSocket socket"] .value pre' => 'WebSocket');
+  };
 };
 
 subtest '"debug.html.ep" theme' => sub {

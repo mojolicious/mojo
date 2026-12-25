@@ -341,6 +341,15 @@ html[data-bs-theme=dark] .mojo-panel .mojo-bar {
 .route-pattern {
   padding-left: calc(0.75rem + var(--depth) * 1rem);
 }
+.route-pattern details::details-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: content-visibility 0.2s allow-discrete, grid-template-rows 0.2s, padding 0.2s;
+}
+.route-pattern [open]::details-content {
+  grid-template-rows: 1fr;
+  padding: 0.1rem 0 0.25rem;
+}
 .route-pattern summary {
   align-items: center;
   display: flex;
@@ -359,6 +368,7 @@ html[data-bs-theme=dark] .mojo-panel .mojo-bar {
   margin-top: -0.15rem;
   opacity: 0;
   transform: rotate(45deg);
+  transition: margin-top 0.2s, transform 0.2s;
   width: 0.35rem;
 }
 .route-pattern [open] summary::after {
@@ -384,7 +394,7 @@ html[data-bs-theme=dark] .mojo-panel .mojo-bar {
 }
 .route-regex {
   color: #e5c07b;
-  padding: 0.1rem 0 0.25rem;
+  overflow: hidden;
 }
 .source-tabs {
   border-bottom: 1px solid var(--mojo-panel-line);
@@ -445,7 +455,7 @@ html[data-bs-theme=dark] .mojo-panel .mojo-bar {
   transform: rotate(180deg);
 }
 @media (prefers-reduced-motion: reduce) {
-  .tap-icon {
+  .route-pattern details::details-content, .route-pattern summary::after, .tap-icon {
     transition: none;
   }
 }

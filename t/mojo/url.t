@@ -692,7 +692,10 @@ subtest 'Heavily escaped path and empty fragment' => sub {
   is $url->fragment, '',                                                                       'right fragment';
   is "$url",         'http://example.com/mojo%2Fg%2B%2B-4%2E2_4%2E2%2E3-2ubuntu7_i386%2Edeb#', 'right format';
   $url->path->canonicalize;
-  is "$url", 'http://example.com/mojo/g++-4.2_4.2.3-2ubuntu7_i386.deb#', 'right format';
+  is "$url", 'http://example.com/mojo%2Fg++-4.2_4.2.3-2ubuntu7_i386.deb#', 'right format';
+
+  my $path = Mojo::Path->new($url->path->parts->[0]);
+  is "$path", 'mojo/g++-4.2_4.2.3-2ubuntu7_i386.deb', 'extracted decoded path';
 };
 
 subtest '"%" in path' => sub {

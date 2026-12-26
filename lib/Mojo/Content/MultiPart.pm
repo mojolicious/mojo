@@ -180,7 +180,7 @@ sub _read {
   my ($self, $chunk) = @_;
 
   $self->{multipart} .= $chunk;
-  my $boundary = $self->boundary;
+  my $boundary = $self->{boundary} //= $self->boundary;
   until (($self->{multi_state} //= 'multipart_preamble') eq 'finished') {
 
     # Preamble

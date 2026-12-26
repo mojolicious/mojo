@@ -7,8 +7,8 @@ use Time::Local qw(timegm);
 has epoch => sub {time};
 
 my $RFC3339_RE = qr/
-  ^(\d+)-(\d+)-(\d+)\D+(\d+):(\d+):(\d+(?:\.\d+)?)   # Date and time
-  (?:Z|([+-])(\d+):(\d+))?$                          # Offset
+  ^(\d{1,4})-(\d+)-(\d+)\D+(\d+):(\d+):(\d+(?:\.\d+)?)   # Date and time
+  (?:Z|([+-])(\d+):(\d+))?$                               # Offset
 /xi;
 
 my @DAYS   = qw(Sun Mon Tue Wed Thu Fri Sat);
@@ -28,7 +28,7 @@ sub parse {
   # RFC 850/1036 (Sunday, 06-Nov-94 08:49:37 GMT)
   my $offset = 0;
   my ($day, $month, $year, $h, $m, $s);
-  if ($date =~ /^\w+\W+(\d+)\W+(\w+)\W+(\d+)\W+(\d+):(\d+):(\d++)\W*\w+$/) {
+  if ($date =~ /^\w+\W+(\d+)\W+(\w+)\W+(\d{1,4})\W+(\d+):(\d+):(\d++)\W*\w+$/) {
     ($day, $month, $year, $h, $m, $s) = ($1, $MONTHS{$2}, $3, $4, $5, $6);
   }
 
@@ -39,7 +39,7 @@ sub parse {
   }
 
   # ANSI C asctime() (Sun Nov  6 08:49:37 1994)
-  elsif ($date =~ /^\w+\s+(\w+)\s+(\d+)\s+(\d+):(\d+):(\d+)\s+(\d+)$/) {
+  elsif ($date =~ /^\w+\s+(\w+)\s+(\d+)\s+(\d+):(\d+):(\d+)\s+(\d{1,4})$/) {
     ($month, $day, $h, $m, $s, $year) = ($MONTHS{$1}, $2, $3, $4, $5, $6);
   }
 

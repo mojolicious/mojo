@@ -103,13 +103,20 @@ sub parse {
 
   my $xml     = $self->xml;
   my $current = my $tree = ['root'];
-  my (%unclosed, %depth, %tried);
+  my (%unclosed, %depth, %tried, %unquoted);
   my $incomplete = 0;
   while ((my $offset = pos($html) // 0) < length $html) {
 
     # Text
     if ($html =~ /\G([^<]+)/gc) {
       _node($current, 'text', html_unescape $1);
+      next;
+    }
+
+    # The rest of an unquoted attribute value in an incomplete tag is text
+    if ($offset < $incomplete && (my $end = $unquoted{$offset})) {
+      _node($current, 'text', html_unescape substr($html, $offset, $end - $offset));
+      pos($html) = $end;
       next;
     }
 
@@ -148,6 +155,9 @@ sub parse {
       my $retry = $offset < $incomplete;
       while (!($retry && $tried{pos $html}++) && $html =~ /\G$ATTR_RE/gco) {
         my ($key, $value) = ($xml ? $1 : lc $1, $3 // $4);
+
+        # A "<" in an unquoted value does not start a tag
+        if (defined $4 && (my $first = index $4, '<') >= 0) { $unquoted{$-[4] + $first} = $+[4] }
 
         # Empty tag
         ++$closing and next if $key eq '/';

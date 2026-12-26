@@ -1354,6 +1354,30 @@ subtest 'Parse HTTP 1.1 multipart request (without upgrade)' => sub {
   like $req->content->asset->slurp, qr/------------0xKhTmLbOuNdArY--$/, 'right content';
 };
 
+subtest 'Parse HTTP 1.1 request with "Content-Type" changed between chunks' => sub {
+  subtest 'Multipart' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Length: 109\x0d\x0a");
+    $req->parse("Content-Type: multipart/form-data; boundary=a\x0d\x0a\x0d\x0a");
+    $req->parse("--a\x0d\x0aContent-Disposition: form-data; name=\"x\"\x0d\x0a\x0d\x0a1\x0d\x0a");
+    $req->headers->content_type('multipart/form-data; boundary=b');
+    $req->parse("--a\x0d\x0aContent-Disposition: form-data; name=\"y\"\x0d\x0a\x0d\x0a2\x0d\x0a--a--");
+    ok $req->is_finished, 'request is finished';
+    is scalar @{$req->content->parts}, 2, 'right number of parts';
+    is $req->param('y'),               2, 'right value';
+  };
+
+  subtest 'Single' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse("POST / HTTP/1.1\x0d\x0aContent-Length: 2\x0d\x0aContent-Type: text/plain\x0d\x0a\x0d\x0aa");
+    $req->headers->content_type('multipart/form-data; boundary=b');
+    $req->parse('b');
+    ok $req->is_finished,            'request is finished';
+    ok !$req->content->is_multipart, 'no multipart content';
+    is $req->body, 'ab', 'right content';
+  };
+};
+
 subtest 'Parse HTTP 1.1 multipart request with "0" filename' => sub {
   my $req = Mojo::Message::Request->new;
   $req->parse("GET /foo/bar/baz.html?foo13 HTTP/1.1\x0d\x0a");

@@ -3400,6 +3400,12 @@ subtest 'Tags in the attributes of incomplete tags' => sub {
 
   $dom = Mojo::DOM->new('<a b="<p>c</p>" 1 <a b="<i>d</i>" 1');
   is "$dom", '&lt;a b=&quot;<p>c</p>&quot; 1 &lt;a b=&quot;<i>d</i>&quot; 1', 'right result';
+
+  $dom = Mojo::DOM->new('<a b=<i/c="d 1">e');
+  is "$dom", '&lt;a b=&lt;i/c=&quot;d 1&quot;&gt;e', 'right result';
+
+  $dom = Mojo::DOM->new('<a/b=<a/b=<a/b= <p>c</p>');
+  is "$dom", '&lt;a/b=&lt;a/b=&lt;a/b= <p>c</p>', 'right result';
 };
 
 subtest 'Optional end tags do not cross SVG elements' => sub {

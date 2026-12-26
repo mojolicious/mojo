@@ -52,6 +52,9 @@ subtest "Invalid string" => sub {
   is(Mojo::Date->new('Sun, 06 Nov 1994 08:49:37')->epoch,              undef, 'no epoch value');
   is(Mojo::Date->new('Fri, 75 May 2011 99:99:99 GMT')->epoch,          undef, 'no epoch value');
   is(Mojo::Date->new('0000-00-00T00:00:00+01:00')->epoch,              undef, 'no epoch value');
+  is(Mojo::Date->new('Fri, 01 Jan 12026 00:00:00 GMT')->epoch,         undef, 'no epoch value');
+  is(Mojo::Date->new('12026-01-01T00:00:00Z')->epoch,                  undef, 'no epoch value');
+  is(Mojo::Date->new('Fri Jan  1 00:00:00 12026')->epoch,              undef, 'no epoch value');
 };
 
 subtest "to_string" => sub {

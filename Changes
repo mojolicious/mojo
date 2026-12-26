@@ -146,6 +146,9 @@
     and ":has(> p)" are used with many elements.
   - Fixed a security issue in Mojo::DOM::CSS where class selectors could take a very long time to match attribute values
     containing a lot of whitespace.
+  - Fixed a security issue in Mojo::Date where dates with a year of more than four digits, in an If-Modified-Since
+    header for example, could make later dates from the same month be parsed incorrectly until the process was
+    restarted.
   - Fixed a bug in Mojo::Content where data following a chunked response became part of its content, if the response
     did not arrive all at once.
   - Fixed a bug in Mojo::Message::Request where empty lines arriving ahead of a request resulted in a "Bad request

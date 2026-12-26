@@ -39,8 +39,9 @@ sub parse {
   # Parse headers
   $self->_parse_until_body(@_);
 
-  # Parse body
-  return $self->SUPER::parse unless $self->auto_upgrade && defined $self->boundary;
+  # Parse body (multipart content only has to be detected once, when the headers are complete)
+  my $detect = $self->{state} ne 'headers' && !$self->{detected}++;
+  return $self->SUPER::parse unless $detect && $self->auto_upgrade && defined $self->boundary;
 
   # Content needs to be upgraded to multipart
   $self->unsubscribe(read => $self->{read});

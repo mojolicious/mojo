@@ -1,4 +1,6 @@
 
+9.57  UNRELEASED
+
 9.56  2026-12-26
   - Added EXPERIMENTAL max_cookies attribute to Mojo::Message::Request.
   - Added EXPERIMENTAL max_params attribute to Mojo::Message.

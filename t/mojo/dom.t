@@ -2772,6 +2772,17 @@ subtest 'Raw text end tags' => sub {
   is "$dom", '<div><p>a</p>b</div>', 'right result';
 };
 
+subtest 'Raw text elements' => sub {
+  my $dom = Mojo::DOM->new('<iframe><!--</iframe><p>a</p>');
+  is $dom->at('iframe')->text, '<!--',                          'right text';
+  is $dom->at('p')->text,      'a',                             'right text';
+  is "$dom",                   '<iframe><!--</iframe><p>a</p>', 'right result';
+
+  $dom = Mojo::DOM->new('<xmp><b>a</b></xmp><noembed><b>b</b></noembed><noframes><b>c</b></noframes>');
+  ok !$dom->at('b'), 'no b element';
+  is $dom->at('noembed')->text, '<b>b</b>', 'right text';
+};
+
 subtest 'Raw text moved out of "style" and "script"' => sub {
   my $dom = Mojo::DOM->new('<p><style><img src=x onerror=alert(1)></style></p>');
   $dom->find(':not(p)')->each('strip');

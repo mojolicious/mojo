@@ -3,8 +3,8 @@ use Mojo::Base -base;
 
 use Carp qw(croak);
 
-# Successive standard placeholders followed by a slash, a dot or the end of the pattern
-my $SUCCESSIVE_RE = qr!((?:\(\[\^/\.\]\+\)\??(?:\w|\\[^/.])*){2,})(?=/|\\[/.]|\)|$)!;
+# Successive standard placeholders
+my $SUCCESSIVE_RE = qr!(?:\(\[\^/\.\]\+\)\??(?:\w|\\[^/.])*){2,}!;
 
 has [qw(constraints defaults types)]   => sub { {} };
 has [qw(placeholder_start type_start)] => ':';
@@ -132,7 +132,8 @@ sub _compile {
   $regex = $block . $regex if $block;
 
   # Successive standard placeholders can only end in one place, so backtracking would be a waste of time
-  $regex =~ s/$SUCCESSIVE_RE/_compile_successive($1)/ge;
+  my $other = join '|', map { quotemeta _compile_req($_) } values %$types, values %$constraints;
+  $regex =~ s!($SUCCESSIVE_RE)(?=((?:$other)?)(?:(/|\\[/.])|\)|$))!_compile_successive($1, $2, $3)!ge;
 
   # Format
   $regex .= _compile_format($constraints->{format}, exists $defaults->{format}) if $detect;
@@ -161,11 +162,15 @@ sub _compile_req {
 }
 
 sub _compile_successive {
-  my $successive = shift;
+  my ($successive, $other, $end) = @_;
+
+  # The last placeholder has to be followed by the one of another kind
+  my @parts = split /(?=\(\[)/, $successive;
+  $parts[-1] .= '(?=(?:' . substr($other, 1) . ($end // '') . ')' if $other;
 
   # Only try to find the end of a placeholder if everything after it can still match
   my ($regex, $rest, $num) = ('', '', 0);
-  for my $part (reverse split /(?=\(\[)/, $successive) {
+  for my $part (reverse @parts) {
     $regex = $part . ($num++ > 1 ? "(?=$rest)" : '') . $regex;
     $part =~ s/^\(\[\^\/\.\]\+\)(\??)/$1 ? '[^\/.]*?' : '[^\/.]+?'/e;
     $rest = "(?>$part)$rest";

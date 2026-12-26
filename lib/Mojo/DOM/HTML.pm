@@ -38,7 +38,7 @@ my %MARKUP = (
 my $TAG_RE = qr/<(\/\s*)?([^<>\s\/0-9.\-][^<>\s\/]*)\s*/;
 
 # HTML elements that only contain raw text
-my %RAW = map { $_ => 1 } qw(script style);
+my %RAW = map { $_ => 1 } qw(iframe noembed noframes script style xmp);
 
 # HTML elements that only contain raw text and entities
 my %RCDATA = map { $_ => 1 } qw(title textarea);

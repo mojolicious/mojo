@@ -284,6 +284,14 @@ subtest 'Successive placeholders' => sub {
     is_deeply $pattern->match('/1-2-34'), {a => '1-2', b => 3, c => 4}, 'right structure';
     $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b><c>', c => qr/\d+/);
     is_deeply $pattern->match('/1-2-34'), {a => '1-2', b => 3, c => 4}, 'right structure';
+    $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>-<c>-<d>', d => qr/\d+/);
+    is_deeply $pattern->match('/1-2-3-4-5'), {a => '1-2', b => 3, c => 4,    d => 5}, 'right structure';
+    is_deeply $pattern->match('/1-2-3--5'),  {a => 1,     b => 2, c => '3-', d => 5}, 'right structure';
+    ok !$pattern->match('/1-2-3-4-x'),     'no result';
+    ok !$pattern->match('/' . '-' x 2000), 'no result';
+    $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>-<c>-<d>/<e>', d => [qw(foo bar)]);
+    is_deeply $pattern->match('/1-2-3-4-bar/5'), {a => '1-2', b => 3, c => 4, d => 'bar', e => 5}, 'right structure';
+    ok !$pattern->match('/' . '-bar' x 500 . '/'), 'no result';
   };
 
   subtest 'Optional placeholder' => sub {

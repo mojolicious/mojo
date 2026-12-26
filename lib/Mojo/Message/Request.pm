@@ -228,11 +228,11 @@ sub _parse_env {
     # Make sure there is a trailing slash (important for merging)
     $base->path->parse($value =~ m!/$! ? $value : "$value/");
 
-    # Remove SCRIPT_NAME prefix if necessary (unless the server already did it)
+    # Remove SCRIPT_NAME prefix if necessary (only if the whole request path is in PATH_INFO)
     my $buffer = $path->to_string;
     $value =~ s!^/|/$!!g;
     my $uri = url_unescape(($env->{REQUEST_URI} // '') =~ s/\?.*$//r);
-    $buffer =~ s!^/?\Q$value\E(?:/|$)!! unless index($uri, "/$value" . ($env->{PATH_INFO} // '')) == 0;
+    $buffer =~ s!^/?\Q$value\E(?:/|$)!! if !defined $env->{REQUEST_URI} || $uri eq ($env->{PATH_INFO} // '');
     $buffer =~ s!^/!!;
     $path->parse($buffer);
   }

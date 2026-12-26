@@ -62,22 +62,19 @@ subtest 'Zero in path' => sub {
 };
 
 subtest 'Canonicalizing' => sub {
-  my $path = Mojo::Path->new('/%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2fetc%2fpasswd');
-  is "$path", '/%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2fetc%2fpasswd', 'same path';
+  my $path = Mojo::Path->new('//../../../../../../../../../../etc/passwd');
+  is "$path", '//../../../../../../../../../../etc/passwd', 'same path';
   is_deeply $path->parts, ['', qw(.. .. .. .. .. .. .. .. .. .. etc passwd)], 'right structure';
-  is "$path",             '//../../../../../../../../../../etc/passwd', 'normalized path';
-  is $path->canonicalize, '/../../../../../../../../../../etc/passwd',  'canonicalized path';
+  is $path->canonicalize, '/../../../../../../../../../../etc/passwd', 'canonicalized path';
   is_deeply $path->parts, [qw(.. .. .. .. .. .. .. .. .. .. etc passwd)], 'right structure';
   ok $path->leading_slash,   'has leading slash';
   ok !$path->trailing_slash, 'no trailing slash';
 };
 
 subtest 'Canonicalizing (alternative)' => sub {
-  my $path = Mojo::Path->new('%2ftest%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2fetc%2fpasswd');
-  is "$path", '%2ftest%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2f..%2fetc%2fpasswd', 'same path';
+  my $path = Mojo::Path->new('/test/../../../../../../../../../etc/passwd');
   is_deeply $path->parts, [qw(test .. .. .. .. .. .. .. .. .. etc passwd)], 'right structure';
-  is "$path",             '/test/../../../../../../../../../etc/passwd', 'normalized path';
-  is $path->canonicalize, '/../../../../../../../../etc/passwd',         'canonicalized path';
+  is $path->canonicalize, '/../../../../../../../../etc/passwd', 'canonicalized path';
   is_deeply $path->parts, [qw(.. .. .. .. .. .. .. .. etc passwd)], 'right structure';
   ok $path->leading_slash,   'has leading slash';
   ok !$path->trailing_slash, 'no trailing slash';
@@ -99,15 +96,13 @@ subtest 'Canonicalizing (empty parts and dots)' => sub {
   is(Mojo::Path->new('/foo/../')->canonicalize,                               '/',         'canonicalized path');
 };
 
-subtest 'Canonicalizing (with escaped "%")' => sub {
-  my $path = Mojo::Path->new('%2ftest%2f..%252f..%2f..%2f..%2f..%2fetc%2fpasswd');
-  is "$path", '%2ftest%2f..%252f..%2f..%2f..%2f..%2fetc%2fpasswd', 'same path';
-  is_deeply $path->parts, [qw(test ..%2f.. .. .. .. etc passwd)], 'right structure';
-  is "$path",             '/test/..%252f../../../../etc/passwd', 'normalized path';
-  is $path->canonicalize, '/../etc/passwd',                      'canonicalized path';
-  is_deeply $path->parts, [qw(.. etc passwd)], 'right structure';
-  ok $path->leading_slash,   'has leading slash';
-  ok !$path->trailing_slash, 'no trailing slash';
+subtest 'Canonicalizing (with escaped slashes)' => sub {
+  my $path = Mojo::Path->new('/test/..%2f..%252f/../../etc%2fpasswd');
+  is "$path", '/test/..%2f..%252f/../../etc%2fpasswd', 'same path';
+  is_deeply $path->parts, ['test', '../..%2f', '..', '..', 'etc/passwd'], 'right structure';
+  is "$path",             '/test/..%2F..%252f/../../etc%2Fpasswd', 'normalized path';
+  is $path->canonicalize, '/etc%2Fpasswd',                         'canonicalized path';
+  is_deeply $path->parts, ['etc/passwd'], 'right structure';
 };
 
 subtest 'Contains' => sub {
@@ -176,6 +171,15 @@ subtest 'Merge' => sub {
   is $path->to_route, '/foo/baz/yada', 'right route';
 };
 
+subtest 'Merge (escaped)' => sub {
+  my $path = Mojo::Path->new('/foo%2Fbar/baz')->merge('..%2Fyada');
+  is "$path", '/foo%2Fbar/..%2Fyada', 'right path';
+  is_deeply $path->parts, ['foo/bar', '../yada'], 'right structure';
+  $path = Mojo::Path->new('/i/%E2%99%A5/')->merge('♥');
+  is "$path", '/i/%E2%99%A5/%E2%99%A5', 'right path';
+  is_deeply $path->parts, ['i', '♥', '♥'], 'right structure';
+};
+
 subtest 'Empty path elements' => sub {
   my $path = Mojo::Path->new('//');
   is "$path", '//', 'right path';
@@ -185,10 +189,10 @@ subtest 'Empty path elements' => sub {
   is "$path", '//', 'right normalized path';
   $path = Mojo::Path->new('%2F%2f');
   is "$path", '%2F%2f', 'right path';
-  is_deeply $path->parts, [], 'no parts';
-  ok $path->leading_slash,  'has leading slash';
-  ok $path->trailing_slash, 'has trailing slash';
-  is "$path", '//', 'right normalized path';
+  is_deeply $path->parts, ['//'], 'right structure';
+  ok !$path->leading_slash,  'no leading slash';
+  ok !$path->trailing_slash, 'no trailing slash';
+  is "$path", '%2F%2F', 'right normalized path';
   $path = Mojo::Path->new('/foo//bar/23/');
   is "$path", '/foo//bar/23/', 'right path';
   is_deeply $path->parts, ['foo', '', 'bar', 23], 'right structure';

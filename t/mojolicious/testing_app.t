@@ -50,17 +50,11 @@ subtest 'Foo::bar in testing mode (missing action)' => sub {
 };
 
 subtest 'Path traversal in testing mode' => sub {
-  $t->get_ok('/../../mojolicious/secret.txt')
-    ->status_is(404)
-    ->header_is(Server => 'Mojolicious (Perl)')
-    ->content_like(qr/Testing not found/);
+  $t->get_ok('/../../mojolicious/secret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 };
 
 subtest 'Path traversal in testing mode (goes back and forth one directory)' => sub {
-  $t->get_ok('/another/../../../mojolicious/secret.txt')
-    ->status_is(404)
-    ->header_is(Server => 'Mojolicious (Perl)')
-    ->content_like(qr/Testing not found/);
+  $t->get_ok('/another/../../../mojolicious/secret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 };
 
 subtest 'Path traversal in testing mode (triple dot)' => sub {
@@ -85,17 +79,11 @@ subtest 'Path traversal in testing mode (escaped backslashes)' => sub {
 };
 
 subtest 'Path traversal in testing mode (escaped slashes)' => sub {
-  $t->get_ok('/assets%2F..%2F..%2Fsecret.txt')
-    ->status_is(404)
-    ->header_is(Server => 'Mojolicious (Perl)')
-    ->content_like(qr/Testing not found/);
+  $t->get_ok('/assets%2F..%2F..%2Fsecret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 };
 
 subtest 'Path traversal in testing mode (mixed slashes)' => sub {
-  $t->get_ok('/assets/..%2F..%2Fsecret.txt')
-    ->status_is(404)
-    ->header_is(Server => 'Mojolicious (Perl)')
-    ->content_like(qr/Testing not found/);
+  $t->get_ok('/assets/..%2F..%2Fsecret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 };
 
 subtest 'Backslashes in query or fragment parts in testing mode' => sub {

@@ -117,6 +117,22 @@
     until the inactivity timeout.
   - Fixed a security issue in Mojo::URL where relative URLs with a path starting with two slashes were mistaken for URLs
     with a host, so requests like "//example.com/foo" could make url_for and redirect_to point to other sites.
+  - Fixed a security issue in Mojo::Path where "%2F" was treated as "/", so escaped user input in URLs, like
+    "..%2Fadmin", could be used to send requests to a different resource. Note that path parts can now contain slashes.
+  - Fixed a security issue in Mojo::URL where a backslash did not end the host, so URLs like
+    "http://example.com\@mojolicious.org" could pass host checks and still take browsers to a different site.
+  - Fixed a security issue in Mojo::Message::Request where escaped characters in the path, like "/%61dmin", could be
+    used to bypass access checks. Note that the path of received requests is now always normalized, with "%2F" treated
+    as "/", and that requests with "." or ".." path segments get a 400 response.
+  - Fixed a security issue in Mojo::Message::Request where the path was decoded twice with CGI and PSGI servers, so
+    requests like "/%2561dmin" could be used to bypass access checks of a reverse proxy.
+  - Fixed a security issue in Mojolicious::Routes::Pattern where placeholder values were not escaped, so user input
+    like "../admin" could make url_for generate links to a different resource. Note that values have to be passed
+    unescaped, and that only wildcard placeholders can contain slashes.
+  - Fixed a security issue in Mojolicious::Routes::Match where partial routes also matched in the middle of a path
+    segment, so requests like "/adminsecret" could reach an application mounted under "/admin".
+  - Fixed a security issue in Mojolicious::Static where paths with empty or "..." segments, like
+    "//admin/secret.txt", were served, so access checks could be bypassed.
   - Fixed a security issue in Mojolicious::Command::Author::generate::dockerfile where the generated Dockerfile started
     the application in development mode, so error pages could reveal its configuration and secrets.
   - Fixed a security issue in Mojolicious::Static where the source of templates with variants from the DATA section was
@@ -162,6 +178,8 @@
   - Fixed a bug in Mojolicious::Types where MIME types followed by a tab in the Accept header were not detected.
   - Fixed performance problems with very long headers in the links method of Mojo::Headers, the remote_address method of
     Mojo::Transaction, Mojo::Date, and the compression support of Mojolicious::Renderer.
+  - Fixed a bug in Mojolicious::Controller where url_for did not escape the path of the request again in embedded
+    applications.
   - Fixed a bug in Mojolicious::Plugin::Mount where mounted applications did not use the operating mode of the host
     application, so they could still show the development mode error pages in production.
   - Fixed a bug in Mojolicious::Plugin::DefaultHelpers where the proxy helpers made incomplete responses from the

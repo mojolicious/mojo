@@ -284,12 +284,11 @@ sub url_for {
   # Relative URL
   my $path = $url->path;
   if ($target =~ m!^/!) {
-    if (defined(my $prefix = $self->stash->{path})) {
-      my $real = $req->url->path->to_route;
-      $real =~ s!/?\Q$prefix\E$!$target!;
-      $target = $real;
-    }
     $url->parse($target);
+    if (defined(my $prefix = $self->stash->{path})) {
+      my $real = $req->url->path->to_route =~ s!/?\Q$prefix\E$!!r;
+      $path->parse($path->new->parts([split /\//, $real, -1]) . $path);
+    }
   }
 
   # Route

@@ -692,7 +692,7 @@ subtest 'Heavily escaped path and empty fragment' => sub {
   is $url->fragment, '',                                                                       'right fragment';
   is "$url",         'http://example.com/mojo%2Fg%2B%2B-4%2E2_4%2E2%2E3-2ubuntu7_i386%2Edeb#', 'right format';
   $url->path->canonicalize;
-  is "$url", 'http://example.com/mojo/g++-4.2_4.2.3-2ubuntu7_i386.deb#', 'right format';
+  is "$url", 'http://example.com/mojo%2Fg++-4.2_4.2.3-2ubuntu7_i386.deb#', 'right format';
 };
 
 subtest '"%" in path' => sub {
@@ -775,6 +775,19 @@ subtest 'Resolve RFC 1808 examples' => sub {
   is $url->to_abs($base), 'http://a/', 'right absolute version';
   $url = Mojo::URL->new('../../g');
   is $url->to_abs($base), 'http://a/g', 'right absolute version';
+};
+
+subtest 'Backslash in authority' => sub {
+  my $url = Mojo::URL->new('http://example.com\@mojolicious.org/foo');
+  is $url->host,     'example.com',                                'right host';
+  is $url->userinfo, undef,                                        'no userinfo';
+  is "$url",         'http://example.com/%5C@mojolicious.org/foo', 'right format';
+};
+
+subtest 'Escaped slash' => sub {
+  my $base = Mojo::URL->new('http://example.com/foo%2Fbar/baz');
+  is(Mojo::URL->new('..%2Fadmin')->to_abs($base), 'http://example.com/foo%2Fbar/..%2Fadmin', 'right absolute version');
+  is $base->path('..%2Fadmin'), 'http://example.com/foo%2Fbar/..%2Fadmin', 'right format';
 };
 
 done_testing();

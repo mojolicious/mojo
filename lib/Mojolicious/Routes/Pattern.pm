@@ -61,7 +61,7 @@ sub render {
 
   my $str = '';
   for my $token (reverse @{$self->tree}) {
-    my ($op, $value) = @$token;
+    my ($op, $value, $type) = @$token;
     my $part = '';
 
     # Text
@@ -77,6 +77,10 @@ sub render {
       $part = $values->{$name} // $default // '';
       if    (!defined $default || ($default ne $part)) { $optional = 0 }
       elsif ($optional)                                { $part     = '' }
+
+      # Only wildcard placeholders can contain more than one path segment
+      $part =~ s/%/%25/g;
+      $part =~ s!/!%2F!g unless ($type // '') eq 'wildcard';
     }
 
     $str = $part . $str;
@@ -382,6 +386,9 @@ Parse pattern.
   my $path = $pattern->render({id => 24}, 1);
 
 Render pattern into a path with parameters, format rendering is disabled by default.
+
+  # "/test/a%2Fb"
+  Mojolicious::Routes::Pattern->new('/test/:id')->render({id => 'a/b'});
 
 =head1 SEE ALSO
 

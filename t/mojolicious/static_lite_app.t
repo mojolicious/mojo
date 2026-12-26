@@ -53,9 +53,9 @@ subtest 'File from directory' => sub {
   $t->get_ok('/download/42.html.ep')->status_is(200)->content_like(qr/The answer is/);
   ok !$t->tx->res->headers->content_disposition, 'no "Content-Disposition" value';
   $t->get_ok('/download/foo/yada.html.epl')->status_is(200);
-  $t->get_ok('/download/foo/../42.html.ep')->status_is(404);
-  $t->get_ok('/download/../templates2/42.html.ep')->status_is(404);
-  $t->get_ok('/download/..%2Fstatic_lite_app.t')->status_is(404);
+  $t->get_ok('/download/foo/../42.html.ep')->status_is(400);
+  $t->get_ok('/download/../templates2/42.html.ep')->status_is(400);
+  $t->get_ok('/download/..%2Fstatic_lite_app.t')->status_is(400);
   $t->get_ok('/download/foo%5C..%5C..%5Cstatic_lite_app.t')->status_is(404);
   $t->get_ok('/download/42.html.ep%00')->status_is(404);
   $t->get_ok('/download/foo')->status_is(404);

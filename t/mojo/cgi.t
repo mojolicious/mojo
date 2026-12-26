@@ -282,4 +282,19 @@ subtest 'Trusted proxies (no REMOTE_ADDR)' => sub {
   is $res->body,                    'https',                   'right content';
 };
 
+subtest 'Dot segments' => sub {
+  my $msg = '';
+  local *STDOUT;
+  open STDOUT, '>', \$msg;
+  local %ENV = (
+    PATH_INFO       => '/foo/../bar',
+    REQUEST_METHOD  => 'GET',
+    SCRIPT_NAME     => '/',
+    HTTP_HOST       => 'localhost:8080',
+    SERVER_PROTOCOL => 'HTTP/1.0'
+  );
+  is(Mojolicious::Command::cgi->new(app => app)->run, 400, 'right status');
+  like $msg, qr/^Status: 400 Bad Request/m, 'right response';
+};
+
 done_testing();

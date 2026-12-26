@@ -332,7 +332,7 @@ The parent of this route, usually a L<Mojolicious::Routes::Route> object. Note t
   my $bool = $r->partial;
   $r       = $r->partial($bool);
 
-Route has no specific end, remaining characters will be captured in C<path>.
+Route has no specific end, the remaining path will be captured in C<path>.
 
 =head2 pattern
 

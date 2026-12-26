@@ -59,9 +59,10 @@ sub _match {
   # WebSocket
   return undef if $r->is_websocket && !$options->{websocket};
 
-  # Partial
+  # Partial (has to end at a separator)
   my $empty = !length $path || $path eq '/';
   if ($partial) {
+    return undef if $path =~ m!^[^/.]!;
     $captures->{path} = $path;
     $self->endpoint($r);
     $empty = 1;

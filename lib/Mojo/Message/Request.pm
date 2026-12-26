@@ -3,7 +3,7 @@ use Mojo::Base 'Mojo::Message';
 
 use Digest::SHA qw(sha1_base64);
 use Mojo::Cookie::Request;
-use Mojo::Util qw(b64_encode b64_decode sha1_sum url_unescape);
+use Mojo::Util qw(b64_encode b64_decode sha1_sum url_escape url_unescape);
 use Mojo::URL;
 
 has env         => sub { {} };
@@ -65,9 +65,9 @@ sub extract_start_line {
     unless $1 =~ /^(\S+)\s+(\S+)\s+HTTP\/(\d\.\d)$/;
   my $url    = $self->method($1)->version($3)->url;
   my $target = $2;
-  return !!$url->host_port($target)              if $1 eq 'CONNECT';
-  return !!$url->parse($target)->fragment(undef) if $target =~ /^[^:\/?#]+:/;
-  return !!$url->path_query($target);
+  return !!$url->host_port($target) if $1 eq 'CONNECT';
+  $target =~ /^[^:\/?#]+:/ ? $url->parse($target)->fragment(undef) : $url->path_query($target);
+  return $self->_normalize_path;
 }
 
 sub fix_headers {
@@ -171,6 +171,16 @@ sub start_line_size { length shift->_start_line->{start_buffer} }
 
 sub _basic { $_[0] && $_[0] =~ /^\s*Basic\s+(\S+)\s*$/i ? b64_decode $1 : undef }
 
+# Router, static files and access checks all have to see the same path, so "%2F" stays a path separator here
+sub _normalize_path {
+  my $self  = shift;
+  my $parts = $self->url->path->parts;
+  my $path  = join '/', @$parts;
+  @$parts = split /\//, $path, -1;
+  return 1 unless $path =~ m!(?:^|/)\.\.?(?:/|$)!;
+  ++$self->{bad} and return !$self->error({message => 'Bad request path'});
+}
+
 sub _parse_env {
   my ($self, $env) = @_;
 
@@ -209,8 +219,8 @@ sub _parse_env {
   # HTTPS
   $base->scheme('https') if uc($env->{HTTPS} // '') eq 'ON';
 
-  # Path
-  my $path = $url->path->parse($env->{PATH_INFO} ? $env->{PATH_INFO} : '');
+  # Path (already decoded by the server)
+  my $path = $url->path->parse(url_escape $env->{PATH_INFO} // '', '^A-Za-z0-9\-._~!$&\'()*+,;=:@/');
 
   # Base path
   if (my $value = $env->{SCRIPT_NAME}) {
@@ -226,6 +236,8 @@ sub _parse_env {
     $buffer =~ s!^/!!;
     $path->parse($buffer);
   }
+
+  $self->_normalize_path;
 }
 
 sub _start_line {
@@ -360,7 +372,8 @@ Request ID, defaults to a reasonably unique value.
   my $url = $req->url;
   $req    = $req->url(Mojo::URL->new);
 
-HTTP request URL, defaults to a L<Mojo::URL> object.
+HTTP request URL, defaults to a L<Mojo::URL> object. Note that the path of received requests is normalized and that
+C<%2F> will be treated as C</> for security reasons.
 
   # Get request information
   my $info = $req->url->to_abs->userinfo;

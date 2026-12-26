@@ -209,6 +209,11 @@ subtest 'Stream from myapp.pl' => sub {
   $t->get_ok('/x/1/stream')->status_is(200)->content_is('hello!');
 };
 
+subtest 'Prefix without separator' => sub {
+  $t->get_ok('/x/1stream')->status_is(404);
+  $t->get_ok('/x/1index.html')->status_is(404);
+};
+
 subtest 'URL from myapp.pl' => sub {
   $t->get_ok('/x/1/url/☃')->status_is(200)->content_is('/x/1/url/%E2%98%83.json -> /x/1/%E2%98%83/stream!');
 };

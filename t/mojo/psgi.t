@@ -351,4 +351,17 @@ subtest 'Trusted proxies (no REMOTE_ADDR)' => sub {
   is delete $ENV{MOJO_HELLO}, 'world', 'finish event has been emitted';
 };
 
+subtest 'Dot segments' => sub {
+  my $env = {
+    PATH_INFO         => '/foo/../bar',
+    REQUEST_METHOD    => 'GET',
+    SCRIPT_NAME       => '/',
+    HTTP_HOST         => 'localhost:8080',
+    SERVER_PROTOCOL   => 'HTTP/1.1',
+    'psgi.url_scheme' => 'http',
+    'psgi.input'      => *STDIN
+  };
+  is(Mojolicious::Command::psgi->new(app => app)->run->($env)->[0], 400, 'right status');
+};
+
 done_testing();

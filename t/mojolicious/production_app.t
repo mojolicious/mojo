@@ -117,10 +117,7 @@ subtest 'Foo::bar in production mode (missing action)' => sub {
 };
 
 subtest 'Path traversal in production mode' => sub {
-  $t->get_ok('/../../mojolicious/secret.txt')
-    ->status_is(404)
-    ->header_is(Server => 'Mojolicious (Perl)')
-    ->content_like(qr/Page Not Found/);
+  $t->get_ok('/../../mojolicious/secret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 };
 
 subtest 'Path traversal in production mode (triple dot)' => sub {
@@ -145,17 +142,11 @@ subtest 'Path traversal in production mode (escaped backslashes)' => sub {
 };
 
 subtest 'Path traversal in production mode (escaped slashes)' => sub {
-  $t->get_ok('/assets%2F..%2F..%2Fsecret.txt')
-    ->status_is(404)
-    ->header_is(Server => 'Mojolicious (Perl)')
-    ->content_like(qr/Page Not Found/);
+  $t->get_ok('/assets%2F..%2F..%2Fsecret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 };
 
 subtest 'Path traversal in production mode (mixed slashes)' => sub {
-  $t->get_ok('/assets/..%2F..%2Fsecret.txt')
-    ->status_is(404)
-    ->header_is(Server => 'Mojolicious (Perl)')
-    ->content_like(qr/Page Not Found/);
+  $t->get_ok('/assets/..%2F..%2Fsecret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 };
 
 subtest 'Backslashes in query or fragment parts in production mode' => sub {

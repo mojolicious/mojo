@@ -316,4 +316,9 @@ subtest 'Alternate placeholder characters' => sub {
   is $pattern->render($result, 1), '/42', 'right result';
 };
 
+subtest 'Escaped characters' => sub {
+  my $pattern = Mojolicious::Routes::Pattern->new('/:foo/#bar/*baz');
+  is $pattern->render({foo => '../a', bar => 'b/%2F', baz => 'c/d%2Fe'}), '/..%2Fa/b%2F%252F/c/d%252Fe', 'right result';
+};
+
 done_testing();

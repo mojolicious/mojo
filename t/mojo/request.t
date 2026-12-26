@@ -2615,9 +2615,37 @@ subtest 'Parse lots of special characters in URL' => sub {
   $req->parse("GET /09azAZ!\$%&'()*+,-./:;=?@[\\]^_`{|}~\xC3\x9F#abc ");
   $req->parse("HTTP/1.1\x0d\x0a\x0d\x0a");
   ok $req->is_finished, 'request is finished';
-  is $req->method,  'GET',                                                              'right method';
-  is $req->version, '1.1',                                                              'right version';
-  is $req->url,     "/09azAZ!\$%&'()*+,-./:;=?@%5B%5C%5D%5E_%60%7B%7C%7D~%C3%83%C2%9F", 'right URL';
+  is $req->method,  'GET',                                                                'right method';
+  is $req->version, '1.1',                                                                'right version';
+  is $req->url,     "/09azAZ!\$%25&'()*+,-./:;=?@%5B%5C%5D%5E_%60%7B%7C%7D~%C3%83%C2%9F", 'right URL';
+};
+
+subtest 'Normalize path' => sub {
+  subtest 'Escaped characters' => sub {
+    for my $target ('/foo%2Fbar', '/foo%2fbar', '/%66oo/bar', 'http://example.com/foo%2Fbar') {
+      my $req = Mojo::Message::Request->new;
+      $req->parse("GET $target?a=%2F HTTP/1.1\x0d\x0aHost: example.com\x0d\x0a\x0d\x0a");
+      is $req->url->path,   '/foo/bar',                         'right path';
+      is $req->url->to_abs, 'http://example.com/foo/bar?a=%2F', 'right absolute URL';
+    }
+
+    my $req = Mojo::Message::Request->new;
+    $req->parse("GET /foo/%2F/b%C3%A4r/b\xC3\xA4z%252F HTTP/1.1\x0d\x0aHost: example.com\x0d\x0a\x0d\x0a");
+    is $req->url->path, '/foo///b%C3%A4r/b%C3%A4z%252F', 'right path';
+    is_deeply $req->url->path->parts, ['foo', '', '', 'bär', 'bäz%2F'], 'right structure';
+  };
+
+  subtest 'Dot segments' => sub {
+    for my $target (qw(/foo/../bar /foo/. /foo%2F..%2Fbar /foo/%2e%2E/bar http://example.com/foo/../bar)) {
+      my $req = Mojo::Message::Request->new;
+      $req->parse("GET $target HTTP/1.1\x0d\x0aHost: example.com\x0d\x0a\x0d\x0a");
+      is $req->error->{message}, 'Bad request path', 'right error';
+    }
+
+    my $req = Mojo::Message::Request->new;
+    $req->parse("GET /.../..foo?a=/../ HTTP/1.1\x0d\x0aHost: example.com\x0d\x0a\x0d\x0a");
+    ok !$req->error, 'no error';
+  };
 };
 
 subtest 'Headers from a request with different content' => sub {

@@ -480,17 +480,11 @@ $t->get_ok('/hello.txt')
   ->content_like(qr/Hello Mojo from a development static file!/);
 
 # Try to access a file which is not under the web root via path traversal
-$t->get_ok('/../../mojolicious/secret.txt')
-  ->status_is(404)
-  ->header_is(Server => 'Mojolicious (Perl)')
-  ->content_like(qr/Page Not Found/);
+$t->get_ok('/../../mojolicious/secret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 
 # Try to access a file which is not under the web root via path traversal (goes
 # back and forth one directory)
-$t->get_ok('/another/../../../mojolicious/secret.txt')
-  ->status_is(404)
-  ->header_is(Server => 'Mojolicious (Perl)')
-  ->content_like(qr/Page Not Found/);
+$t->get_ok('/another/../../../mojolicious/secret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 
 # Try to access a file which is not under the web root via path traversal
 # (triple dot)
@@ -515,17 +509,11 @@ $t->get_ok('/..%5C..%5Cmojolicious%5Csecret.txt')
 
 # Try to access a file which is not under the web root via path traversal
 # (escaped slashes)
-$t->get_ok('/assets%2F..%2F..%2Fsecret.txt')
-  ->status_is(404)
-  ->header_is(Server => 'Mojolicious (Perl)')
-  ->content_like(qr/Page Not Found/);
+$t->get_ok('/assets%2F..%2F..%2Fsecret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 
 # Try to access a file which is not under the web root via path traversal
 # (mixed slashes)
-$t->get_ok('/assets/..%2F..%2Fsecret.txt')
-  ->status_is(404)
-  ->header_is(Server => 'Mojolicious (Perl)')
-  ->content_like(qr/Page Not Found/);
+$t->get_ok('/assets/..%2F..%2Fsecret.txt')->status_is(400)->header_is(Server => 'Mojolicious (Perl)');
 
 # Check that backslashes in query or fragment parts don't block access
 $t->get_ok('/another/file?one=\\1#two=\\2')->status_is(200)->content_like(qr/Hello Mojolicious!/);
@@ -806,6 +794,58 @@ subtest 'Route shortcuts' => sub {
   $t->get_ok('/under/inner' => {'X-Pass' => 1})->status_is(200)->content_is('inner');
   $t->get_ok('/under/inner')->status_is(403)->content_is('denied');
   $t->websocket_ok('/ws')->send_ok('hi')->message_ok->message_is('echo: hi')->finish_ok;
+};
+
+subtest 'Path traversal (path changed by hook)' => sub {
+  for my $path ('/assets/..%2F..%2Fsecret.txt', '/../secret.txt') {
+    my $app = Mojolicious->new;
+    $app->static->paths([$t->app->home->child('public')]);
+    $app->hook(before_dispatch => sub { shift->req->url->path->parse($path) });
+    Test::Mojo->new($app)->get_ok('/')->status_is(404);
+  }
+};
+
+subtest 'Path traversal (paths that are not canonical)' => sub {
+  $t->get_ok('/%2Fhello.txt')->status_is(404);
+  $t->get_ok('/.../hello.txt')->status_is(404);
+  $t->get_ok('/hello.txt/')->status_is(200);
+};
+
+subtest 'Path traversal (embedded application)' => sub {
+  my $app      = Mojolicious->new;
+  my $embedded = Mojolicious->new;
+  $_->log->level('fatal') for $app, $embedded;
+  $embedded->static->paths([$t->app->home->child('public')]);
+  $app->routes->any('/embedded')->partial(1)->to(app => $embedded);
+  my $t = Test::Mojo->new($app);
+  $t->get_ok('/embedded/assets/foo.ab1234cd5678ef.css')->status_is(200);
+  $t->get_ok('/embedded/%61ssets/foo.ab1234cd5678ef.css')->status_is(200);
+  $t->get_ok('/embedded/%2561ssets/foo.ab1234cd5678ef.css')->status_is(404);
+  $t->get_ok('/embedded/assets/..%252F..%252Fsecret.txt')->status_is(404);
+};
+
+subtest 'Escaped characters in generated URLs (embedded application)' => sub {
+  my $app      = Mojolicious->new;
+  my $embedded = Mojolicious->new;
+  $_->log->level('fatal') for $app, $embedded;
+  $embedded->routes->get('/foo' => sub { $_[0]->render(text => $_[0]->url_for('/bar?a=b')) });
+  $app->routes->any('/x/:name')->partial(1)->to(app => $embedded);
+  $app->routes->any('/*name/y')->partial(1)->to(app => $embedded);
+  my $t = Test::Mojo->new($app);
+  $t->get_ok('/x/a%3Fb/foo')->status_is(200)->content_is('/x/a%3Fb/bar?a=b');
+  $t->get_ok('/%2Fexample.com/y/foo')->status_is(200)->content_is('/.//example.com/y/bar?a=b');
+};
+
+subtest 'Escaped slash in generated URLs' => sub {
+  my $app = Mojolicious->new;
+  my $c   = $app->build_controller;
+  $app->routes->get('/users/:id')->name('user');
+  for my $base ('', '/base') {
+    $c->req->url->base->path($base);
+    is $c->url_for('/users/..%2Fadmin'), "$base/users/..%2Fadmin", 'right URL';
+    is $c->url_for('user', id => '../admin'), "$base/users/..%2Fadmin", 'right URL';
+    is $c->url_for('user', id => 'a%2Fb'),    "$base/users/a%252Fb",    'right URL';
+  }
 };
 
 done_testing();

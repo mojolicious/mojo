@@ -58,8 +58,8 @@ sub new { @_ > 1 ? shift->SUPER::new->parse(@_) : shift->SUPER::new }
 sub parse {
   my ($self, $url) = @_;
 
-  # Official regex from RFC 3986
-  $url =~ m!^(([^:/?#]+):)?(//([^/?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?!;
+  # Official regex from RFC 3986 (but the authority also ends at a backslash, like in browsers)
+  $url =~ m!^(([^:/?#]+):)?(//([^/\\?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?!;
   $self->scheme($2)                         if defined $2;
   $self->path($5)                           if defined $5;
   $self->query($7)                          if defined $7;

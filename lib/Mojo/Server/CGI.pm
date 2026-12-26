@@ -21,7 +21,9 @@ sub run {
     last if ($len -= $read) <= 0;
   }
 
-  $self->emit(request => $tx);
+  # Bad requests never reach the application
+  if   ($req->{bad}) { $tx->res->code(400) }
+  else               { $self->emit(request => $tx) }
 
   # Response start-line
   STDOUT->autoflush(1);

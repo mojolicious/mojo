@@ -5,6 +5,7 @@ BEGIN { $ENV{MOJO_REACTOR} = 'Mojo::Reactor::Poll' }
 use Test::Mojo;
 use Test::More;
 use Mojo::IOLoop;
+use Mojo::Promise;
 use Mojolicious::Lite;
 
 package MyTestApp::Controller;
@@ -139,6 +140,52 @@ get '/stream' => sub {
     $c->stash->{subscribers} += @{Mojo::IOLoop->stream($c->tx->connection)->subscribers('drain')};
   };
   $c->$drain;
+};
+
+get '/promises/write' => sub {
+  my $c = shift;
+  $c->res->headers->content_length(6);
+  $c->write_p('Hel')->then(sub { $c->write_p('lo!') });
+};
+
+get '/promises/write_chunk' => sub {
+  my $c = shift;
+  my $i = 0;
+  $c->on(finish => sub { });
+  my $next = sub {
+    $c->stash->{subscribers} = @{$c->tx->subscribers('finish')};
+    return $i >= 10 ? $c->finish : $c->write_chunk_p($i++)->then(__SUB__);
+  };
+  $next->();
+};
+
+get '/promises/closed' => sub {
+  my $c = shift;
+  $c->write_chunk_p('x' x 10000000)->catch(sub { $c->stash->{error} = shift });
+};
+
+get '/promises/unhandled' => sub { shift->write_chunk_p('x' x 10000000) };
+
+get '/promises/exception' => sub {
+  my $c       = shift;
+  my $promise = Mojo::Promise->new;
+  $c->on(
+    finish => sub {
+      Mojo::IOLoop->timer(0 => sub { $promise->reject('Too late') });
+    }
+  );
+  $c->write_chunk('hello');
+  return $promise;
+};
+
+get '/interrupted' => sub {
+  shift->write_chunk('Hello');
+  die 'Interrupted right away';
+};
+
+get '/promises/interrupted' => sub {
+  my $c = shift;
+  return $c->write_chunk_p('Hello')->then(sub { die 'Interrupted' });
 };
 
 get '/render' => sub {
@@ -303,6 +350,72 @@ subtest 'Chunked response streaming with drain event' => sub {
   $t->get_ok('/stream')->status_is(200)->header_is(Server => 'Mojolicious (Perl)')->content_is('0123456789');
   is $stash->{subscribers}, 0, 'no leaking subscribers';
   ok $stash->{destroyed}, 'controller has been destroyed';
+};
+
+subtest 'Promises' => sub {
+  my $stash;
+  my $disconnect = sub {
+    my $path = shift;
+    $t->app->plugins->once(before_dispatch => sub { $stash = shift->stash });
+    my $tx = $t->ua->build_tx(GET => $path);
+    $tx->res->content->once(read => sub { Mojo::IOLoop->remove($tx->connection) });
+    $t->ua->start_p($tx)->catch(sub { })->wait;
+    Mojo::IOLoop->one_tick until $stash->{destroyed};
+  };
+
+  subtest 'Write' => sub {
+    $t->get_ok('/promises/write')->status_is(200)->content_is('Hello!');
+  };
+
+  subtest 'Write chunks' => sub {
+    $t->app->plugins->once(before_dispatch => sub { $stash = shift->stash });
+    $t->get_ok('/promises/write_chunk')->status_is(200)->content_is('0123456789');
+    is $stash->{subscribers}, 1, 'no leaking subscribers';
+    Mojo::IOLoop->one_tick until $stash->{destroyed};
+    ok !$stash->{error}, 'no error';
+  };
+
+  subtest 'Connection closed before everything has been written' => sub {
+    $disconnect->('/promises/closed');
+    like $stash->{error}, qr/^Connection closed/, 'right error';
+  };
+
+  subtest 'Exception after content has been written' => sub {
+    my $logs = $t->app->log->capture('error');
+    my $tx   = $t->ua->get('/promises/interrupted');
+    is $tx->res->body,        'Hello',                      'right content';
+    is $tx->error->{message}, 'Premature connection close', 'right error';
+    like $logs, qr/Interrupted/, 'exception has been logged';
+  };
+
+  subtest 'Exception before content has been written' => sub {
+    my $logs = $t->app->log->capture('error');
+    my $size = $t->app->renderer->min_compress_size;
+    $t->app->renderer->min_compress_size(1);
+    my $tx = $t->ua->get('/interrupted');
+    $t->app->renderer->min_compress_size($size);
+    is $tx->res->code,                500,     'right status';
+    is $tx->res->headers->connection, 'close', 'connection will be closed';
+    is $tx->res->body,                'Hello', 'right content';
+    like $logs, qr/Interrupted right away/, 'exception has been logged';
+  };
+
+  subtest 'Exception after connection has been closed' => sub {
+    my $logs = $t->app->log->capture('trace');
+    my @warnings;
+    local $SIG{__WARN__} = sub { push @warnings, shift };
+    $disconnect->('/promises/exception');
+    like $logs,   qr/\[error\].*Too late/, 'exception has been logged';
+    unlike $logs, qr/Rendering template/,  'nothing has been rendered';
+    is_deeply \@warnings, [], 'no warnings';
+  };
+
+  subtest 'Closed connection is not an error' => sub {
+    my $logs = $t->app->log->capture('debug');
+    $disconnect->('/promises/unhandled');
+    like $logs,   qr/\[debug\].*Connection closed/, 'exception has been logged';
+    unlike $logs, qr/\[error\]/,                    'no errors';
+  };
 };
 
 subtest 'Rendering of template' => sub {

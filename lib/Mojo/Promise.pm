@@ -193,7 +193,7 @@ sub _defer {
   my $cbs = $self->{status} eq 'resolve' ? $self->{resolve} : $self->{reject};
   @{$self}{qw(cycle resolve reject)} = (undef, [], []);
 
-  $self->ioloop->next_tick(sub { $_->(@$results) for @$cbs });
+  $self->ioloop->next_tick(sub { $_->(@$results) for @$cbs }) if $cbs && @$cbs;
 }
 
 sub _finally {

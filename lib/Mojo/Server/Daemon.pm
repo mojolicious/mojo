@@ -246,7 +246,9 @@ sub _read {
   $c->{paused} = 1;
   weaken $self;
   my $cb = sub { $self && $self->_resume($id, $stopped) };
-  $writable ? $self->ioloop->timer(0 => $cb) : $stream->once(drain => $cb);
+  return $stream->once(drain => $cb) unless $writable;
+  my $continue = sub { $self && $self->ioloop->timer(0 => $cb) };
+  $tx->has_message ? $tx->once(continue => $continue) : $continue->();
 }
 
 sub _remove {

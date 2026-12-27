@@ -1,9 +1,21 @@
 
 9.57  UNRELEASED
+  - Added EXPERIMENTAL accept, write_chunk_p, write_p and write_sse_p methods to Mojolicious::Controller.
+  - Added EXPERIMENTAL continue event and accept, has_message, receive_p and send_p methods to
+    Mojo::Transaction::WebSocket.
+  - Improved performance of Mojo::Promise by not using the event loop for settled promises nobody is waiting for.
   - Fixed a bug in Mojo::Content where pipelined data was silently dropped if max_leftover_size had been exceeded, so
     the remaining data could be mistaken for other requests. The connection is now closed after the current response.
     (dex4er)
   - Fixed a bug in Mojo::IOLoop::Server where TLS handshake timeouts caused a "Handle is closed" warning.
+  - Fixed a bug in Mojo::UserAgent where WebSocket messages sent together with the handshake response were lost when
+    using the websocket_p method.
+  - Fixed a bug in Mojo::Content where the write_sse method ignored the drain callback if there was no event.
+  - Fixed a bug in Mojolicious::Plugin::DefaultHelpers where the reply->exception helper would try to render a response
+    for connections that have already been closed, and did not close established WebSocket connections and connections
+    with a partially written response.
+  - Fixed a bug in Mojolicious::Renderer where content that had already been written could be mislabeled as gzip
+    compressed.
 
 9.56  2026-12-26
   - Added EXPERIMENTAL max_cookies attribute to Mojo::Message::Request.

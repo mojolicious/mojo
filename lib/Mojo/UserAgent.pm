@@ -262,7 +262,13 @@ sub _finish {
     $new->on(resume => sub { $self->_write($id) });
     $c->{cb}($self, $c->{tx} = $new);
     $self->_write($id) unless $c->{draining};
-    return $self->_read($id, $old->res->content->leftovers);
+
+    # Promises have to be settled before messages sent together with the handshake can be processed
+    return unless my $stream = $c->{ioloop}->stream($id);
+    $c->{paused} = 1;
+    my $stopped   = $stream->stop;
+    my $leftovers = $old->res->content->leftovers;
+    return $c->{ioloop}->next_tick(sub { $self && $self->_resume($id, $stopped, $leftovers) });
   }
 
   # CONNECT requests always have a follow-up request
@@ -302,7 +308,10 @@ sub _read {
   return if $c->{paused}++;
   my $stopped = $c->{ioloop}->stream($id)->stop;
   weaken $self;
-  $c->{ioloop}->timer(0 => sub { $self && $self->_resume($id, $stopped) });
+  my $loop     = $c->{ioloop};
+  my $cb       = sub { $self && $self->_resume($id, $stopped) };
+  my $continue = sub { $loop->timer(0 => $cb) };
+  $tx->has_message ? $tx->once(continue => $continue) : $continue->();
 }
 
 sub _redirect {
@@ -337,11 +346,11 @@ sub _request_timeout {
 }
 
 sub _resume {
-  my ($self, $id, $stopped) = @_;
+  my ($self, $id, $stopped, $chunk) = @_;
   return unless my $c = $self->{connections}{$id};
   delete $c->{paused};
   $c->{ioloop}->stream($id)->start if $stopped;
-  $self->_read($id, '')            if $c->{tx} && $c->{tx}{pending};
+  $self->_read($id, $chunk // '')  if $c->{tx} && (defined $chunk || $c->{tx}{pending});
 }
 
 sub _reuse {

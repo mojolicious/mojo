@@ -5,7 +5,8 @@ BEGIN { $ENV{MOJO_REACTOR} = 'Mojo::Reactor::Poll' }
 use Test::Mojo;
 use Test::More;
 use Mojo::ByteStream qw(b);
-use Mojo::JSON       qw(encode_json);
+use Mojo::JSON       qw(encode_json from_json);
+use Mojo::Promise;
 use Mojolicious::Lite;
 
 websocket '/echo' => sub {
@@ -112,6 +113,96 @@ websocket '/close' => sub { shift->finish(1001) };
 
 websocket '/one_sided' => sub {
   shift->send('I ♥ Mojolicious!' => sub { shift->finish });
+};
+
+my @received;
+websocket '/promises/echo' => sub {
+  my $ws   = shift->accept;
+  my $next = sub {
+    my $next = __SUB__;
+    $ws->receive_p->then(sub {
+      push @received, my $msg = shift;
+      return defined $msg ? $ws->send_p("echo: $msg")->then($next) : undef;
+    });
+  };
+  $ws->send('welcome');
+  Mojo::Promise->timer(0.1)->then($next);
+};
+
+websocket '/promises/slow' => sub {
+  my $ws   = shift->accept;
+  my $next = sub {
+    my $next = __SUB__;
+    $ws->receive_p->then(sub {
+      push @received, my $msg = shift;
+      return defined $msg ? Mojo::Promise->timer(0.01)->then($next) : undef;
+    });
+  };
+  $next->();
+};
+
+websocket '/promises/events' => sub {
+  my $ws = shift->accept;
+  $ws->on(message => sub { shift->send_p(shift) });
+};
+
+websocket '/promises/json' => sub {
+  my $ws   = shift->accept(json => 1);
+  my $next = sub {
+    my $next = __SUB__;
+    $ws->receive_p->then(sub {
+      return undef unless defined(my $data = shift);
+      return $ws->send_p([$data])->then($next);
+    });
+  };
+  $next->();
+};
+
+websocket '/promises/compression' => sub {
+  my $ws = shift->accept(compression => 1);
+  $ws->receive_p->then(sub { $ws->send_p(shift) });
+};
+
+websocket '/promises/compression/json' => sub {
+  my $ws   = shift->accept(compression => 1, json => 1);
+  my $next = sub {
+    my $next = __SUB__;
+    $ws->receive_p->then(sub { defined $_[0] ? $ws->send_p([shift])->then($next) : undef });
+  };
+  $next->();
+};
+
+websocket '/promises/protocols' => sub {
+  my $ws = shift->accept(protocols => ['foo', 'bar']);
+  $ws->send($ws->protocol // 'none');
+};
+
+my $send_error;
+websocket '/promises/closed' => sub {
+  my $ws = shift->accept;
+  $ws->on(
+    finish => sub {
+      shift->send_p('too late')->catch(sub { $send_error = shift });
+    }
+  );
+  $ws->finish;
+};
+
+websocket '/exception/early' => sub {
+  my $c = shift;
+  $c->send('hello');
+  return Mojo::Promise->reject('Early exception');
+};
+
+websocket '/exception/late' => sub {
+  my $ws = shift->accept;
+  return $ws->receive_p->then(sub { die 'Late exception' });
+};
+
+websocket '/exception/sync' => sub {
+  my $c = shift;
+  $c->send('hello');
+  die 'Sync exception';
 };
 
 under '/nested';
@@ -387,6 +478,131 @@ subtest 'WebSocket connection gets closed right away' => sub {
 
 subtest 'WebSocket connection gets closed after one message' => sub {
   $t->websocket_ok('/one_sided')->message_ok->message_is('I ♥ Mojolicious!')->finished_ok(1005);
+};
+
+subtest 'Promises' => sub {
+  subtest 'Send and receive' => sub {
+    @received = ();
+    $t->websocket_ok('/promises/echo')->send_ok('one')->message_ok->message_is('welcome')
+      ->message_ok->message_is('echo: one')
+      ->send_ok('I ♥ Mojolicious')
+      ->message_ok->message_is('echo: I ♥ Mojolicious')
+      ->send_ok({binary => "\xff\x00"})
+      ->message_ok->message_is("echo: \xff\x00")->finish_ok;
+    Mojo::IOLoop->one_tick until @received == 4;
+    is_deeply \@received, ['one', 'I ♥ Mojolicious', "\xff\x00", undef], 'right messages';
+  };
+
+  subtest 'Connection closed before all messages have been received' => sub {
+    @received = ();
+    $t->websocket_ok('/promises/slow');
+    $t->tx->send($_) for 1 .. 5;
+    $t->finish_ok;
+    Mojo::IOLoop->one_tick until @received == 6;
+    is_deeply \@received, [1 .. 5, undef], 'right messages';
+  };
+
+  subtest 'Invalid UTF-8' => sub {
+    @received = ();
+    $t->websocket_ok('/promises/slow')->send_ok({text => "\xff"})->finished_ok(1007);
+    Mojo::IOLoop->one_tick until @received;
+    is_deeply \@received, [undef], 'no messages';
+  };
+
+  subtest 'Mixed with events' => sub {
+    $t->websocket_ok('/promises/events')->send_ok('one')->message_ok->message_is('one')
+      ->send_ok('two')
+      ->message_ok->message_is('two')->send_ok('three')->message_ok->message_is('three')->finish_ok;
+  };
+
+  subtest 'JSON mode' => sub {
+    $t->websocket_ok('/promises/json')->send_ok({json => {test => '♥'}})->message_ok->json_message_is([{test => '♥'}])
+      ->send_ok({json => [1, 0, 0, 0, 1, 'test']})
+      ->message_ok->json_message_is([[1, 0, 0, 0, 1, 'test']])
+      ->send_ok({binary => encode_json([23])})
+      ->message_ok->json_message_is([[23]])
+      ->send_ok('0')
+      ->message_ok->json_message_is([0])
+      ->send_ok([1, 0, 0, 0, 9, 'ping'])
+      ->send_ok('"pong"')
+      ->message_ok->json_message_is(['pong'])->finish_ok;
+
+    $t->websocket_ok('/promises/json')->send_ok('{invalid')->finished_ok(1007);
+  };
+
+  subtest 'Compression' => sub {
+    my $msg = 'a' x 50000;
+    $t->websocket_ok('/promises/compression' => {'Sec-WebSocket-Extensions' => 'permessage-deflate'});
+    ok $t->tx->compressed, 'WebSocket has compression';
+    my $payload;
+    $t->tx->on(frame => sub { $payload //= $_[1][5] });
+    $t->send_ok($msg)->message_ok->message_is($msg)->finish_ok;
+    ok length $payload < 1000, 'message has been compressed';
+
+    $t->websocket_ok('/promises/compression');
+    ok !$t->tx->compressed, 'WebSocket has no compression';
+    $t->send_ok($msg)->message_ok->message_is($msg)->finish_ok;
+  };
+
+  subtest 'Compression and JSON mode' => sub {
+    my $data = {test => '♥' x 50000};
+    my ($tx, $payload, @results);
+    $t->ua->websocket_p('/promises/compression/json' => {'Sec-WebSocket-Extensions' => 'permessage-deflate'})
+      ->then(sub {
+      $tx = shift;
+      $tx->on(frame => sub { $payload //= $_[1][5] });
+      return $tx->send_p({json => $data});
+      })
+      ->then(sub { $tx->receive_p })
+      ->then(sub { push @results, from_json(shift); $tx->send_p({json => [1, 2, 3]}) })
+      ->then(sub { $tx->receive_p })
+      ->then(sub { push @results, from_json(shift); $tx->finish })
+      ->wait;
+    ok $tx->compressed,        'WebSocket has compression';
+    ok length $payload < 1000, 'message has been compressed';
+    is_deeply \@results, [[$data], [[1, 2, 3]]], 'right results';
+  };
+
+  subtest 'Protocols' => sub {
+    $t->websocket_ok('/promises/protocols' => ['bar', 'foo'])->message_ok->message_is('foo');
+    is $t->tx->protocol, 'foo', 'right protocol';
+    $t->finish_ok;
+    $t->websocket_ok('/promises/protocols' => ['baz'])->message_ok->message_is('none')->finish_ok;
+  };
+
+  subtest 'No WebSocket handshake' => sub {
+    my $c = $t->app->build_controller;
+    eval { $c->accept };
+    like $@, qr/No WebSocket handshake to accept/, 'right error';
+  };
+
+  subtest 'Connection already closed' => sub {
+    $t->websocket_ok('/promises/closed')->finished_ok(1005);
+    Mojo::IOLoop->one_tick until $send_error;
+    like $send_error, qr/^Connection closed/, 'right error';
+  };
+};
+
+subtest 'Exceptions' => sub {
+  my $logs = $t->app->log->capture('error');
+
+  subtest 'Right after the connection has been established' => sub {
+    $t->websocket_ok('/exception/early')->message_ok->message_is('hello')->finished_ok(1011);
+    like $logs, qr/Early exception/, 'right message';
+  };
+
+  subtest 'Established connection' => sub {
+    $t->websocket_ok('/exception/late')->send_ok('hello')->finished_ok(1011);
+    like $logs, qr/Late exception/, 'right message';
+  };
+
+  subtest 'Connection not yet established' => sub {
+    my $tx = $t->ua->build_websocket_tx('/exception/sync');
+    $t->ua->start_p($tx)->catch(sub { })->wait;
+    ok !$tx->is_websocket, 'no WebSocket';
+    is $tx->res->code, 500, 'right status';
+    like $logs, qr/Sync exception/, 'right message';
+  };
 };
 
 subtest 'Nested WebSocket' => sub {

@@ -50,7 +50,7 @@ sub register {
 
   $app->helper("reply.$_" => $self->can("_$_")) for qw(asset file static);
 
-  $app->helper('reply.exception',      => sub { shift->helpers->reply->http_exception(@_) });
+  $app->helper('reply.exception',      => \&_exception);
   $app->helper('reply.not_found',      => sub { shift->helpers->reply->http_not_found() });
   $app->helper('reply.http_exception', => \&_http_exception);
   $app->helper('reply.http_not_found', => \&_http_not_found);
@@ -137,6 +137,34 @@ sub _development {
   return $c if _fallbacks($c, $options, $page, $bundled);
   _fallbacks($c, {%$options, format => 'html'}, $page, $bundled);
   return $c;
+}
+
+sub _exception {
+  my ($c, $e) = @_;
+
+  # Connection has already been closed (which is not an error by itself)
+  my $tx = $c->tx;
+  if (!$tx || $tx->is_finished) {
+    my $level = $e =~ /^Connection closed/ ? 'debug' : 'error';
+    $c->helpers->log->$level(_convert_to_exception($e)->inspect);
+    return $c;
+  }
+
+  # Connection has already been upgraded to a WebSocket
+  if ($tx->is_websocket && $tx->handshake->is_finished) {
+    $c->helpers->log->error(_convert_to_exception($e)->inspect);
+    $tx->finish(1011);
+    return $c;
+  }
+
+  # Partially written responses can't be completed anymore
+  if ($tx->res->content->is_dynamic) {
+    $tx->res->headers->connection('close');
+    my $id = $tx->connection // '';
+    Mojo::IOLoop->next_tick(sub { shift->remove($id) });
+  }
+
+  return $c->helpers->reply->http_exception($e);
 }
 
 sub _exception_format {
@@ -723,7 +751,9 @@ perform content negotiation with C<Range>, C<If-Modified-Since> and C<If-None-Ma
   $c = $c->reply->exception('Oops!');
   $c = $c->reply->exception(Mojo::Exception->new);
 
-Render an exception response in the appropriate format by delegating to more specific exception helpers.
+Render an exception response in the appropriate format by delegating to more specific exception helpers. Established
+WebSocket connections are closed with a C<1011> status instead, and connections with a partially written response are
+closed as well.
 
 =head2 reply->file
 

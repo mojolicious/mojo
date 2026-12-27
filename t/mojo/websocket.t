@@ -8,7 +8,7 @@ use Mojo::IOLoop;
 use Mojo::Promise;
 use Mojo::Transaction::WebSocket;
 use Mojo::UserAgent;
-use Mojo::WebSocket qw(build_frame);
+use Mojo::WebSocket qw(build_frame server_handshake);
 use Mojolicious::Lite;
 use Socket qw(SO_RCVBUF SO_SNDBUF SOL_SOCKET);
 
@@ -118,6 +118,27 @@ websocket '/large_send' => sub {
   my $c = shift;
   $c->tx->with_compression;
   $c->on(message => sub { my $c = shift; $c->send($_ . 'a' x 200000) for 100 .. 299; $c->finish });
+};
+
+my @large_promises;
+websocket '/large_promises' => sub {
+  my $ws   = shift->accept(compression => 1);
+  my $next = sub {
+    my $next = __SUB__;
+    $ws->receive_p->then(sub {
+      return $large_finished++ && undef unless defined(my $msg = shift);
+      push @large_promises, substr $msg, 0, 3;
+      return $next->();
+    });
+  };
+  $next->();
+};
+
+get '/large_promises_progress' => sub { shift->render(text => scalar @large_promises) };
+
+websocket '/greetings' => sub {
+  my $ws = shift->accept;
+  $ws->send($_) for 1 .. 3;
 };
 
 my $successive;
@@ -548,6 +569,116 @@ subtest 'Frame sent together with handshake' => sub {
   is $stash->{finished}, 1, 'finish event has been emitted once';
 };
 
+subtest 'Promises' => sub {
+  subtest 'Receive messages' => sub {
+    my (@messages, $code);
+    $ua->websocket_p('/large_send' => {'Sec-WebSocket-Extensions' => 'permessage-deflate'})->then(sub {
+      my $tx = shift;
+      $tx->on(finish => sub { $code = $_[1] });
+      my $next = sub {
+        my $next = __SUB__;
+        $tx->receive_p->then(sub {
+          return unless defined(my $msg = shift);
+          push @messages, substr $msg, 0, 3;
+          return $next->();
+        });
+      };
+      return $tx->send_p('start')->then($next);
+    })->wait;
+    is_deeply \@messages, [100 .. 299], 'all messages in the right order';
+    is $code, 1005, 'right status';
+  };
+
+  subtest 'Finish with messages that have not been received' => sub {
+    my ($msg, $code, $error);
+    my $timeout = $ua->inactivity_timeout;
+    $ua->inactivity_timeout(5);
+    $ua->websocket_p('/greetings')->then(sub {
+      my $tx      = shift;
+      my $promise = Mojo::Promise->new;
+      $tx->on(finish => sub { ($code, $error) = ($_[1], $tx->error); $promise->resolve });
+      $tx->receive_p->then(sub { $msg = shift; Mojo::Promise->timer(0.1) })->then(sub { $tx->finish(1000) });
+      return $promise;
+    })->wait;
+    $ua->inactivity_timeout($timeout);
+    is $msg,   1,     'right message';
+    is $code,  1000,  'right status';
+    is $error, undef, 'no error';
+  };
+
+  subtest 'Subscriber added after messages have arrived' => sub {
+    my @msgs;
+    my $timeout = $ua->inactivity_timeout;
+    $ua->inactivity_timeout(5);
+    $ua->websocket_p('/greetings')->then(sub {
+      my $tx      = shift;
+      my $promise = Mojo::Promise->new;
+      $tx->on(finish => sub { $promise->resolve });
+      $tx->receive_p->then(sub {
+        push @msgs, shift;
+        $tx->on(message => sub { push(@msgs, $_[1]) == 3 and $tx->finish });
+      });
+      return $promise;
+    })->wait;
+    $ua->inactivity_timeout($timeout);
+    is_deeply \@msgs, [1, 2, 3], 'right messages';
+  };
+
+  subtest 'Messages waiting to be received' => sub {
+    my $ws = Mojo::Transaction::WebSocket->new->accept;
+    ok !$ws->has_message, 'no message';
+    $ws->server_read(build_frame(0, 1, 0, 0, 0, 1, 'one') . build_frame(0, 1, 0, 0, 0, 1, 'two'));
+    ok $ws->has_message, 'first message';
+    $ws->receive_p;
+    ok $ws->has_message, 'second message';
+    $ws->receive_p;
+    ok !$ws->has_message, 'no more messages';
+  };
+
+  subtest 'Messages sent together with handshake' => sub {
+    my $id = Mojo::IOLoop->server(
+      {address => '127.0.0.1'} => sub {
+        my ($loop, $stream) = @_;
+        my $buffer = '';
+        $stream->on(
+          read => sub {
+            my ($stream, $chunk) = @_;
+            return unless ($buffer .= $chunk) =~ /\x0d\x0a\x0d\x0a$/;
+            my $ws = Mojo::Transaction::WebSocket->new;
+            $ws->handshake(Mojo::Transaction::HTTP->new)->req->parse($buffer);
+            server_handshake $ws;
+            $stream->write("HTTP/1.1 101 Switching Protocols\x0d\x0a"
+                . "Connection: Upgrade\x0d\x0a"
+                . "Upgrade: websocket\x0d\x0a"
+                . "Sec-WebSocket-Accept: @{[$ws->res->headers->sec_websocket_accept]}\x0d\x0a\x0d\x0a"
+                . build_frame(0, 1, 0, 0, 0, 1, 'one')
+                . build_frame(0, 1, 0, 0, 0, 1, 'two'));
+          }
+        );
+      }
+    );
+    my $url = 'ws://127.0.0.1:' . Mojo::IOLoop->acceptor($id)->port;
+
+    my @messages;
+    $ua->websocket_p($url)->then(sub {
+      my $tx      = shift;
+      my $promise = Mojo::Promise->new;
+      $tx->on(message => sub { push @messages, pop; $promise->resolve if @messages == 2 });
+      return Mojo::Promise->race($promise, Mojo::Promise->timer(5))->then(sub { $tx->finish });
+    })->wait;
+    is_deeply \@messages, ['one', 'two'], 'right messages with events';
+
+    @messages = ();
+    $ua->websocket_p($url)->then(sub {
+      my $tx = shift;
+      return $tx->receive_p->then(sub { push @messages, shift; $tx->receive_p })
+        ->then(sub { push @messages, shift; $tx->finish });
+    })->wait;
+    is_deeply \@messages, ['one', 'two'], 'right messages with promises';
+    Mojo::IOLoop->remove($id);
+  };
+};
+
 subtest 'Many large compressed messages at once' => sub {
   my $extensions = {'Sec-WebSocket-Extensions' => 'permessage-deflate'};
 
@@ -577,6 +708,35 @@ subtest 'Many large compressed messages at once' => sub {
     is_deeply \@large, [100 .. 499], 'all messages in the right order';
     ok $progress < 400, 'other requests are handled between messages';
     is $large_finished, 1, 'finish event has been emitted once';
+  };
+
+  subtest 'Server with promises' => sub {
+    my $ws     = Mojo::Transaction::WebSocket->new({compressed => 1});
+    my $frames = join '', map { build_frame 1, @{$ws->build_message({text => $_ . 'a' x 200000})} } 100 .. 499;
+    my $progress;
+    $large_finished = 0;
+    Mojo::IOLoop->client(
+      {port => $ua->server->nb_url->port} => sub {
+        my ($loop, $err, $stream) = @_;
+        $stream->on(
+          read => sub {
+            my $stream = shift;
+            $stream->write($frames => sub { shift->close });
+            $ua->get('/large_promises_progress' => sub { $progress = pop->res->body });
+          }
+        );
+        $stream->write("GET /large_promises HTTP/1.1\x0d\x0a"
+            . "Connection: Upgrade\x0d\x0a"
+            . "Upgrade: websocket\x0d\x0a"
+            . "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\x0d\x0a"
+            . "Sec-WebSocket-Extensions: permessage-deflate\x0d\x0a"
+            . "Sec-WebSocket-Version: 13\x0d\x0a\x0d\x0a");
+      }
+    );
+    Mojo::IOLoop->one_tick until $large_finished && defined $progress;
+    is_deeply \@large_promises, [100 .. 499], 'all messages in the right order';
+    ok $progress < 400, 'other requests are handled between messages';
+    is $large_finished, 1, 'loop has ended once';
   };
 
   subtest 'User agent' => sub {

@@ -6,6 +6,7 @@ use Carp        ();
 use Digest::SHA ();
 use Mojo::ByteStream;
 use Mojo::DynamicMethods -dispatch;
+use Mojo::Promise;
 use Mojo::URL;
 use Mojo::Util;
 use Mojolicious::Routes::Match;
@@ -26,6 +27,18 @@ sub BUILD_DYNAMIC {
     my $package = ref $self;
     Carp::croak qq{Can't locate object method "$method" via package "$package"};
   };
+}
+
+sub accept {
+  my ($self, %options) = @_;
+
+  my $tx = $self->tx || Carp::croak 'Transaction already destroyed';
+  Carp::croak 'No WebSocket handshake to accept' unless $tx->is_websocket;
+
+  $tx->accept(%options);
+  $self->rendered(101) unless $tx->established;
+
+  return $tx;
 }
 
 sub continue { $_[0]->app->routes->continue($_[0]) }
@@ -334,10 +347,37 @@ sub write_chunk {
   return $self->rendered;
 }
 
+sub write_chunk_p { shift->_write_p('write_chunk', @_) }
+
+sub write_p { shift->_write_p('write', @_) }
+
 sub write_sse {
   my ($self, $event, $cb) = @_;
   $self->res->content->write_sse($event, $cb ? sub { shift; $self->$cb(@_) } : ());
   return $self->rendered;
+}
+
+sub write_sse_p { shift->_write_p('write_sse', @_) }
+
+sub _write_p {
+  my ($self, $method, $chunk) = @_;
+
+  my $tx      = $self->tx || Carp::croak 'Transaction already destroyed';
+  my $promise = Mojo::Promise->new;
+  return $promise->reject('Connection closed') if $tx->is_finished;
+
+  my $finish;
+  my $drain = sub {
+    my $tx = shift->tx;
+    $tx->unsubscribe(finish => $finish) if $tx && $finish;
+    $promise->resolve;
+  };
+  $self->$method($chunk, $drain);
+
+  # The drain callback is never called if the connection gets closed first
+  $finish = $tx->once(finish => sub { $promise->reject('Connection closed') });
+
+  return $promise;
 }
 
 1;
@@ -421,6 +461,23 @@ elsewhere as well when you're performing non-blocking operations and the underly
 =head1 METHODS
 
 L<Mojolicious::Controller> inherits all methods from L<Mojo::Base> and implements the following new ones.
+
+=head2 accept
+
+  my $ws = $c->accept;
+  my $ws = $c->accept(compression => 1);
+  my $ws = $c->accept(json => 1);
+  my $ws = $c->accept(protocols => ['v2.proto', 'v1.proto']);
+
+Accept WebSocket handshake with a C<101> response status and return the L<Mojo::Transaction::WebSocket> object, which
+can be used to send and receive messages with promises. Takes the same options as
+L<Mojo::Transaction::WebSocket/"accept">. Note that this method is B<EXPERIMENTAL> and might change without warning!
+
+  # Echo messages until the connection is closed
+  my $ws = $c->accept;
+  while (defined(my $msg = await $ws->receive_p)) {
+    await $ws->send_p("echo: $msg");
+  }
 
 =head2 continue
 
@@ -936,6 +993,27 @@ You can call L</"finish"> or write an empty chunk of data at any time to end the
   o!
   0
 
+=head2 write_chunk_p
+
+  my $promise = $c->write_chunk_p($bytes);
+
+Same as L</"write_chunk">, but returns a L<Mojo::Promise> object instead of accepting a callback. The promise will be
+rejected if the connection is closed before all data has been written. Note that this method is B<EXPERIMENTAL> and
+might change without warning!
+
+  $c->write_chunk_p('Hello ')->then(sub { $c->finish('World!') });
+
+=head2 write_p
+
+  my $promise = $c->write_p($bytes);
+
+Same as L</"write">, but returns a L<Mojo::Promise> object instead of accepting a callback. The promise will be
+rejected if the connection is closed before all data has been written. Note that this method is B<EXPERIMENTAL> and
+might change without warning!
+
+  $c->res->headers->content_length(6);
+  $c->write_p('Hel')->then(sub { $c->write_p('lo!') });
+
 =head2 write_sse
 
   $c = $c->write_sse;
@@ -956,6 +1034,17 @@ later. Note that this method is B<EXPERIMENTAL> and might change without warning
   $c->write_sse({id => 23, type => 'greeting', text => 'Hello World!'} => sub ($c) {
     $c->write_sse({id => 24, type => 'farewell', text => 'Goodbye World!'} => sub ($c) { $c->finish });
   });
+
+=head2 write_sse_p
+
+  my $promise = $c->write_sse_p;
+  my $promise = $c->write_sse_p($event);
+
+Same as L</"write_sse">, but returns a L<Mojo::Promise> object instead of accepting a callback. The promise will be
+rejected if the connection is closed before all data has been written. Note that this method is B<EXPERIMENTAL> and
+might change without warning!
+
+  $c->write_sse_p({text => 'Hello World!'})->then(sub { $c->finish });
 
 =head1 HELPERS
 

@@ -832,6 +832,18 @@ L<Mojo::DOM> this can be a very powerful tool.
 
   app->start;
 
+And if you have L<Future::AsyncAwait> installed, non-blocking requests can look just like blocking ones.
+
+  use Mojolicious::Lite -signatures, -async_await;
+
+  # Non-blocking with async/await
+  get '/title' => async sub ($c) {
+    my $tx = await $c->ua->get_p('https://mojolicious.org');
+    $c->render(data => $tx->result->dom->at('title')->text);
+  };
+
+  app->start;
+
 For more information about the user agent see also L<Mojolicious::Guides::Cookbook/"USER AGENT">.
 
 =head2 WebSockets
@@ -870,6 +882,21 @@ L<Mojolicious::Controller/"send">.
       </script>
     </head>
   </html>
+
+With C<async> and C<await> you can also accept the connection with L<Mojolicious::Controller/"accept">, and then process
+one message at a time in a loop.
+
+  use Mojolicious::Lite -signatures, -async_await;
+
+  websocket '/echo' => async sub ($c) {
+    my $ws = $c->accept(json => 1);
+    while (defined(my $hash = await $ws->receive_p)) {
+      $hash->{msg} = "echo: $hash->{msg}";
+      await $ws->send_p($hash);
+    }
+  };
+
+  app->start;
 
 For more information about real-time web features see also L<Mojolicious::Guides::Cookbook/"REAL-TIME WEB">.
 

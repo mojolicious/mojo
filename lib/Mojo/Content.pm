@@ -173,8 +173,7 @@ sub write_sse {
   $self->headers->content_type('text/event-stream') unless $self->{sse};
   $self->{sse} = 1;
 
-  return $self->write unless defined $event;
-  return $self->write(build_event($event), $cb);
+  return $self->write(defined $event ? build_event($event) : undef, $cb);
 }
 
 sub _build_chunk {

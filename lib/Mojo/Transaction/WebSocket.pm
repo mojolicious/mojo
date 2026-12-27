@@ -2,16 +2,31 @@ package Mojo::Transaction::WebSocket;
 use Mojo::Base 'Mojo::Transaction';
 
 use Compress::Raw::Zlib qw(Z_SYNC_FLUSH);
-use List::Util          qw(first);
-use Mojo::JSON          qw(encode_json j);
-use Mojo::Util          qw(decode encode trim);
-use Mojo::WebSocket     qw(WS_BINARY WS_CLOSE WS_CONTINUATION WS_PING WS_PONG WS_TEXT);
+use List::Util          qw(any first);
+use Mojo::JSON          qw(decode_json encode_json j);
+use Mojo::Promise;
+use Mojo::Util      qw(decode encode trim);
+use Mojo::WebSocket qw(WS_BINARY WS_CLOSE WS_CONTINUATION WS_PING WS_PONG WS_TEXT);
 
 # Maximum number of pong frames waiting to be written
 my $MAX_PONGS = 100;
 
+my @MESSAGE_EVENTS = qw(binary json message text);
+
 has [qw(compressed established handshake masked)];
 has max_websocket_size => sub { $ENV{MOJO_MAX_WEBSOCKET_SIZE} || 262144 };
+
+sub accept {
+  my ($self, %options) = @_;
+
+  $self->with_compression                       if $options{compression};
+  $self->with_protocols(@{$options{protocols}}) if $options{protocols};
+
+  # Messages can arrive before the first one is requested
+  @$self{qw(json promises)} = ($options{json}, 1);
+
+  return $self;
+}
 
 sub build_message {
   my ($self, $frame) = @_;
@@ -44,7 +59,10 @@ sub client_write { shift->server_write(@_) }
 sub closed {
   my $self = shift->completed;
   my @args = $self->{close} ? (@{$self->{close}}) : (1006);
-  return $self->emit(finish => @args > 1 ? @args : (@args, undef));
+  $self->emit(finish => @args > 1 ? @args : (@args, undef));
+  $_->resolve(undef) for splice @{$self->{receivers} // []};
+  $_->reject('Connection closed') for values %{delete $self->{senders} // {}};
+  return $self;
 }
 
 sub connection { shift->handshake->connection }
@@ -56,16 +74,31 @@ sub finish {
   my $payload = $close->[0] ? pack('n', $close->[0]) : '';
   $payload .= encode 'UTF-8', $close->[1] if defined $close->[1];
   $close->[0] //= 1005;
-  $self->send([1, 0, 0, 0, WS_CLOSE, $payload])->{closing} = 1;
+  $self->_send_frame([1, 0, 0, 0, WS_CLOSE, $payload])->{closing} = 1;
+
+  # Messages that have not been received yet are ignored
+  $self->emit('continue') if delete $self->{queued};
 
   return $self;
 }
+
+sub has_message { !!shift->{queued} }
 
 sub is_websocket {1}
 
 sub kept_alive    { shift->handshake->kept_alive }
 sub local_address { shift->handshake->local_address }
 sub local_port    { shift->handshake->local_port }
+
+sub on {
+  my ($self, $name, $cb) = @_;
+  $self->SUPER::on($name => $cb);
+
+  # A message that has not been received yet is for the new subscriber
+  $self->emit('continue') if $self->{queued} && $self->_has_message_events;
+
+  return $cb;
+}
 
 sub parse_message {
   my ($self, $frame) = @_;
@@ -80,7 +113,7 @@ sub parse_message {
   if ($op == WS_PING) {
     return $self->{pong} = $frame->[5] if ($self->{pongs} // 0) >= $MAX_PONGS;
     $self->{pongs}++;
-    return $self->send([1, 0, 0, 0, WS_PONG, $frame->[5]]);
+    return $self->_send_frame([1, 0, 0, 0, WS_PONG, $frame->[5]]);
   }
   return undef if $op == WS_PONG;
 
@@ -109,13 +142,30 @@ sub parse_message {
     $self->{inflated} += length($msg = $out);
   }
 
-  $self->emit(json => j($msg)) if $self->has_subscribers('json');
   $op = delete $self->{op};
-  $self->emit($op == WS_TEXT ? 'text' : 'binary' => $msg);
-  $self->emit(message => $op == WS_TEXT ? decode 'UTF-8', $msg : $msg) if $self->has_subscribers('message');
+  $self->{promises} && !$self->_has_message_events ? $self->_queue($op, $msg) : $self->_emit_message($op, $msg);
 }
 
 sub protocol { shift->res->headers->sec_websocket_protocol }
+
+sub receive_p {
+  my $self = shift;
+
+  $self->{promises} = 1;
+  my $promise = Mojo::Promise->new;
+
+  # Continue reading once there are no more messages in the buffer
+  if (my $queued = delete $self->{queued}) {
+    $promise->resolve($queued->[2]);
+    $self->_parse_frames;
+    $self->emit('continue') unless $self->{queued};
+  }
+
+  elsif ($self->is_finished) { $promise->resolve(undef) }
+  else                       { push @{$self->{receivers}}, $promise }
+
+  return $promise;
+}
 
 sub remote_address { shift->handshake->remote_address }
 sub remote_port    { shift->handshake->remote_port }
@@ -126,27 +176,31 @@ sub resume { $_[0]->handshake->resume and return $_[0] }
 
 sub send {
   my ($self, $msg, $cb) = @_;
-  $self->once(drain => $cb) if $cb;
-  $msg = $self->build_message($msg) unless ref $msg eq 'ARRAY';
-  $self->{write} .= Mojo::WebSocket::build_frame($self->masked, @$msg);
-  return $self->emit('resume');
+  $self->once(drain => $cb)                                       if $cb;
+  return $self->_send_frame($self->build_message({json => $msg})) if $self->{json};
+  return $self->_send_frame(ref $msg eq 'ARRAY' ? $msg : $self->build_message($msg));
+}
+
+sub send_p {
+  my ($self, $msg) = @_;
+
+  $self->{promises} = 1;
+  my $promise = Mojo::Promise->new;
+  return $promise->reject('Connection closed') if $self->is_finished;
+
+  # The drain callback is never called if the connection gets closed first
+  $self->send($msg => sub { delete shift->{senders}{$promise}; $promise->resolve });
+  $self->{senders}{$promise} = $promise;
+
+  return $promise;
 }
 
 sub server_read {
   my ($self, $chunk) = @_;
 
   $self->{read} .= $chunk;
-  my $max = $self->max_websocket_size;
-
-  # Limit how long compressed messages can block (server and user agent continue after handling other events)
-  @$self{qw(inflated pending)} = (0, 0);
-  while (!$self->{closing} && !$self->{pending} && (my $frame = Mojo::WebSocket::parse_frame(\$self->{read}, $max))) {
-    ref $frame ? $self->parse_message($frame) : $self->finish(1009);
-    $self->{pending} = $self->{inflated} > $max;
-  }
-
-  # Ignore everything after we have sent a close frame
-  delete @$self{qw(message read)} if $self->{closing};
+  $self->{inflated} = 0;
+  $self->_parse_frames;
 
   return $self;
 }
@@ -180,6 +234,58 @@ sub with_protocols {
 
   $self->res->headers->sec_websocket_protocol($proto);
   return $proto;
+}
+
+sub _emit_message {
+  my ($self, $op, $msg) = @_;
+  $self->emit(json => j($msg)) if $self->has_subscribers('json');
+  $self->emit($op == WS_TEXT ? 'text' : 'binary' => $msg);
+  $self->emit(message => $op == WS_TEXT ? decode 'UTF-8', $msg : $msg) if $self->has_subscribers('message');
+}
+
+sub _has_message_events {
+  my $self = shift;
+  return any { $self->has_subscribers($_) } @MESSAGE_EVENTS;
+}
+
+sub _parse_frames {
+  my $self = shift;
+
+  # Subscribers can be added after a message has been queued
+  $self->_emit_message(@{delete $self->{queued}}) if $self->{queued} && $self->_has_message_events;
+
+  # Limit how long compressed messages can block (server and user agent continue after handling other events)
+  my $max = $self->max_websocket_size;
+  while (!($self->{pending} = $self->{queued} || $self->{inflated} > $max) && !$self->{closing}) {
+    last unless my $frame = Mojo::WebSocket::parse_frame(\$self->{read}, $max);
+    ref $frame ? $self->parse_message($frame) : $self->finish(1009);
+  }
+
+  # Ignore everything after we have sent a close frame
+  delete @$self{qw(message read)} if $self->{closing};
+}
+
+sub _queue {
+  my ($self, $op, $bytes) = @_;
+
+  # JSON
+  my $msg = $bytes;
+  if ($self->{json}) {
+    return $self->finish(1007, 'Invalid JSON') unless eval { $msg = decode_json $bytes; 1 }
+  }
+
+  # Text messages have to be valid UTF-8 (RFC 6455 8.1)
+  elsif ($op == WS_TEXT) { return $self->finish(1007) unless defined($msg = decode 'UTF-8', $bytes) }
+
+  # No more messages are parsed until this one has been received
+  if (my $promise = shift @{$self->{receivers} // []}) { $promise->resolve($msg) }
+  else                                                 { $self->{queued} = [$op, $bytes, $msg] }
+}
+
+sub _send_frame {
+  my ($self, $frame) = @_;
+  $self->{write} .= Mojo::WebSocket::build_frame($self->masked, @$frame);
+  return $self->emit('resume');
 }
 
 1;
@@ -216,6 +322,13 @@ L<Mojo::Transaction::WebSocket> inherits all events from L<Mojo::Transaction> an
 Emitted when a complete WebSocket binary message has been received.
 
   $ws->on(binary => sub ($ws, $bytes) { say "Binary: $bytes" });
+
+=head2 continue
+
+  $ws->on(continue => sub ($ws) {...});
+
+Emitted when all messages have been received with L</"receive_p">, and more data can be read from the connection. Note
+that this event is B<EXPERIMENTAL> and might change without warning!
 
 =head2 drain
 
@@ -323,6 +436,44 @@ or C<262144> (256KiB).
 
 L<Mojo::Transaction::WebSocket> inherits all methods from L<Mojo::Transaction> and implements the following new ones.
 
+=head2 accept
+
+  $ws = $ws->accept;
+  $ws = $ws->accept(compression => 1);
+  $ws = $ws->accept(json => 1);
+  $ws = $ws->accept(protocols => ['v2.proto', 'v1.proto']);
+
+Prepare WebSocket handshake response and wait for messages to be received with L</"receive_p">, usually called with
+L<Mojolicious::Controller/"accept">. Note that this method is B<EXPERIMENTAL> and might change without warning!
+
+These options are currently available:
+
+=over 2
+
+=item compression
+
+  compression => 1
+
+Negotiate C<permessage-deflate> extension with L</"with_compression">.
+
+=item json
+
+  json => 1
+
+Encode all messages sent with L</"send"> and L</"send_p">, and decode all messages received with L</"receive_p">, as
+JSON. The connection will be closed with a C<1007> status if a message is not valid JSON.
+
+  # Data structures instead of text and binary messages
+  $ws->accept(json => 1)->send({test => [1, 2, 3]});
+
+=item protocols
+
+  protocols => ['v2.proto', 'v1.proto']
+
+Negotiate subprotocol with L</"with_protocols">, the result is available as L</"protocol">.
+
+=back
+
 =head2 build_message
 
   my $frame = $ws->build_message({binary => $bytes});
@@ -364,6 +515,13 @@ Connection identifier.
 
 Close WebSocket connection gracefully.
 
+=head2 has_message
+
+  my $bool = $ws->has_message;
+
+Check if there is a message waiting to be received with L</"receive_p">. Note that this method is B<EXPERIMENTAL> and
+might change without warning!
+
 =head2 is_websocket
 
   my $bool = $ws->is_websocket;
@@ -388,6 +546,13 @@ Local interface address.
 
 Local interface port.
 
+=head2 on
+
+  my $cb = $ws->on(message => sub ($ws, $msg) {...});
+
+Subscribe to event. A message waiting to be received with L</"receive_p"> will be passed on to new subscribers for the
+events L</"binary">, L</"json">, L</"message"> and L</"text">.
+
 =head2 parse_message
 
   $ws->parse_message([$fin, $rsv1, $rsv2, $rsv3, $op, $payload]);
@@ -399,6 +564,23 @@ Parse WebSocket message.
   my $proto = $ws->protocol;
 
 Return negotiated subprotocol or C<undef>.
+
+=head2 receive_p
+
+  my $promise = $ws->receive_p;
+
+Receive the next WebSocket message, returns a L<Mojo::Promise> object that resolves with the message, or C<undef> if the
+connection has been closed. Text messages will be automatically decoded. Note that this method is B<EXPERIMENTAL> and
+might change without warning!
+
+  # Receive messages until the connection is closed
+  while (defined(my $msg = await $ws->receive_p)) {
+    say "Message: $msg";
+  }
+
+Once this method or L</"send_p"> has been used, a message that has not been received yet will stop more data from being
+read from the connection. This does not apply if there are subscribers for the events L</"binary">, L</"json">,
+L</"message"> or L</"text">.
 
 =head2 remote_address
 
@@ -445,6 +627,17 @@ written.
   # Send "Ping" frame
   use Mojo::WebSocket qw(WS_PING);
   $ws->send([1, 0, 0, 0, WS_PING, 'Hello World!']);
+
+=head2 send_p
+
+  my $promise = $ws->send_p({json => {test => [1, 2, 3]}});
+  my $promise = $ws->send_p($chars);
+
+Same as L</"send">, but returns a L<Mojo::Promise> object instead of accepting a callback. The promise will be rejected
+if the connection is closed before all data has been written. Note that this method is B<EXPERIMENTAL> and might change
+without warning!
+
+  $ws->send_p('Hello World!')->then(sub { $ws->finish })->catch(sub ($err) { warn "WebSocket error: $err" });
 
 =head2 server_read
 

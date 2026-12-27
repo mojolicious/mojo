@@ -77,6 +77,22 @@ get '/six' => sub {
   );
 };
 
+my $finished = 0;
+websocket '/seven' => async sub {
+  my $ws = shift->accept;
+  while (defined(my $msg = await $ws->receive_p)) { await $ws->send_p("echo: $msg") }
+  $finished++;
+};
+
+get '/eight' => async sub {
+  my $c = shift;
+  my $i = 1;
+  eval {
+    while (1) { await $c->write_sse_p({text => $i++}) }
+  };
+  $finished++ if $@ =~ /^Connection closed/;
+};
+
 my $ua = Mojo::UserAgent->new(ioloop => Mojo::IOLoop->singleton);
 
 async sub await_then_return_promise {
@@ -179,6 +195,22 @@ subtest 'Async nested function returning a promise' => sub {
 
 subtest 'Async WebSocket' => sub {
   $t->websocket_ok('/six')->send_ok('test')->message_ok->message_is('One: test Two: test')->finish_ok;
+};
+
+subtest 'Async WebSocket receiving messages in a loop' => sub {
+  $finished = 0;
+  $t->websocket_ok('/seven')->send_ok('one')->message_ok->message_is('echo: one')
+    ->send_ok('two')
+    ->message_ok->message_is('echo: two')->finish_ok;
+  Mojo::IOLoop->one_tick until $finished;
+  is $finished, 1, 'loop has ended';
+};
+
+subtest 'Async Server-Sent Events in a loop' => sub {
+  $finished = 0;
+  $t->get_sse_ok('/eight')->sse_ok->sse_text_is(1)->sse_ok->sse_text_is(2)->sse_finish_ok;
+  Mojo::IOLoop->one_tick until $finished;
+  is $finished, 1, 'loop has ended';
 };
 
 # Top-level await

@@ -1350,6 +1350,18 @@ applications.
 
   Hello World!
 
+With C<async> and C<await> you can also use L<Mojolicious::Controller/"write_p"> instead of a drain callback.
+
+  use Mojolicious::Lite -signatures, -async_await;
+
+  get '/' => async sub ($c) {
+    my $body = 'Hello World!';
+    $c->res->headers->content_length(length $body);
+    for my $chunk (split //, $body) { await $c->write_p($chunk) }
+  };
+
+  app->start;
+
 =head2 Chunked transfer encoding
 
 For very dynamic content you might not know the response content length in advance, that's where the chunked transfer

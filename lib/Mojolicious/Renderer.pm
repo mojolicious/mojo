@@ -126,9 +126,9 @@ sub respond {
 
   croak 'A response has already been rendered' if $c->stash->{'mojo.respond'}++;
 
-  # Gzip compression
+  # Gzip compression (content that has already been written can't be compressed anymore)
   my $res = $c->res;
-  if ($self->compress && length($output) >= $self->min_compress_size) {
+  if ($self->compress && length($output) >= $self->min_compress_size && !$res->content->is_dynamic) {
     my $headers = $res->headers;
     $headers->append(Vary => 'Accept-Encoding');
     my $accept = $c->req->headers->accept_encoding // '';

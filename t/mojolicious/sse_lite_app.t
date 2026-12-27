@@ -66,6 +66,19 @@ get '/silent' => sub {
   $c->write_sse({text => 'One'});
 };
 
+get '/promises/invalid' => sub {
+  my $c = shift;
+  eval { $c->write_sse_p({type => "in\nvalid", text => 'One'}) };
+  $c->render(text => $@ ? 'Exception' : 'No exception');
+};
+
+get '/promises' => sub {
+  my $c = shift;
+  $c->write_sse_p->then(sub { $c->write_sse_p({text => 'One'}) })
+    ->then(sub { $c->write_sse_p({text => 'Two'}) })
+    ->then(sub { $c->finish });
+};
+
 my $t = Test::Mojo->new;
 $t->ua->max_redirects(10);
 
@@ -119,6 +132,18 @@ subtest 'Follow redirect' => sub {
 
 subtest 'Chunked stream of events' => sub {
   $t->get_sse_ok('/chunked')->status_is(200)->sse_ok->sse_text_is('One')->sse_ok->sse_text_is('Two')->sse_finished_ok;
+};
+
+subtest 'Promises' => sub {
+  $t->get_sse_ok('/promises')->status_is(200)->content_type_is('text/event-stream')->sse_ok->sse_text_is('One')
+    ->sse_ok->sse_text_is('Two')->sse_finished_ok;
+
+  subtest 'Invalid event' => sub {
+    my @warnings;
+    local $SIG{__WARN__} = sub { push @warnings, shift };
+    $t->get_ok('/promises/invalid')->status_is(200)->content_is('Exception');
+    is_deeply \@warnings, [], 'no warnings';
+  };
 };
 
 subtest 'Compressed stream of events' => sub {

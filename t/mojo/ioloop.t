@@ -9,7 +9,16 @@ use Mojo::IOLoop::Client;
 use Mojo::IOLoop::Server;
 use Mojo::IOLoop::Stream;
 use Mojo::Promise;
-use Socket qw(SO_LINGER SOL_SOCKET);
+use Socket qw(AF_UNIX PF_UNSPEC SO_LINGER SOCK_STREAM SOL_SOCKET);
+
+package MojoAbortedHandle;
+use Mojo::Base 'IO::Handle';
+
+use Errno qw(ECONNABORTED);
+
+sub sysread { $! = ECONNABORTED; return undef }
+
+package main;
 
 subtest 'Defaults' => sub {
   my $loop = Mojo::IOLoop->new;
@@ -297,6 +306,20 @@ subtest 'Stream throttling' => sub {
   is $client, $client_after, 'stream was writable while paused';
   is $client, 'works!',      'full message has been written';
   is_deeply \@waiting, [6, 0], 'right buffer sizes';
+};
+
+subtest 'Connection aborted' => sub {
+  socketpair(my $client, my $server, AF_UNIX, SOCK_STREAM, PF_UNSPEC) or die "Couldn't create socket pair: $!";
+  my $stream = Mojo::IOLoop::Stream->new(bless $client, 'MojoAbortedHandle')->timeout(0.5);
+  my ($err, $timeout);
+  $stream->on(error   => sub { $err = pop });
+  $stream->on(timeout => sub { $timeout++ });
+  $stream->on(close   => sub { Mojo::IOLoop->stop });
+  $stream->start;
+  $server->syswrite('x');
+  Mojo::IOLoop->start;
+  ok !$err,     'no error';
+  ok !$timeout, 'no timeout';
 };
 
 subtest 'Connection reset while the stream is paused' => sub {

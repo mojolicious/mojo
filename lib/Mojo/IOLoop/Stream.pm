@@ -1,7 +1,7 @@
 package Mojo::IOLoop::Stream;
 use Mojo::Base 'Mojo::EventEmitter';
 
-use Errno qw(EAGAIN ECONNRESET EINTR EWOULDBLOCK);
+use Errno qw(EAGAIN ECONNABORTED ECONNRESET EINTR EWOULDBLOCK);
 use Mojo::IOLoop;
 use Mojo::Util;
 use Scalar::Util qw(weaken);
@@ -113,7 +113,7 @@ sub _read {
   return undef if $! == EAGAIN || $! == EINTR || $! == EWOULDBLOCK;
 
   # Closed (maybe real error)
-  $! == ECONNRESET ? $self->close : $self->emit(error => $!)->close;
+  $! == ECONNABORTED || $! == ECONNRESET ? $self->close : $self->emit(error => $!)->close;
 }
 
 sub _write {

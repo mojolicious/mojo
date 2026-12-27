@@ -3,6 +3,7 @@
   - Fixed a bug in Mojo::Content where pipelined data was silently dropped if max_leftover_size had been exceeded, so
     the remaining data could be mistaken for other requests. The connection is now closed after the current response.
     (dex4er)
+  - Fixed a bug in Mojo::IOLoop::Server where TLS handshake timeouts caused a "Handle is closed" warning.
 
 9.56  2026-12-26
   - Added EXPERIMENTAL max_cookies attribute to Mojo::Message::Request.

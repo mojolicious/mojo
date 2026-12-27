@@ -32,6 +32,7 @@ plan skip_all => 'IO::Socket::SSL 2.009+ required for this test!'     unless Moj
 # openssl req -new -key bad.key -out bad.csr -subj "/C=US/CN=bad"
 # openssl req -x509 -days 7300 -key bad.key -in bad.csr -out bad.crt
 use Mojo::IOLoop;
+use Scalar::Util qw(weaken);
 use Mojo::Promise;
 
 # Built-in certificate (and upgraded string)
@@ -515,9 +516,21 @@ subtest 'valid certificates with custom verifycn_name' => sub {
 };
 
 subtest 'TLS handshake timeout' => sub {
+  my @warnings;
+  local $SIG{__WARN__} = sub { push @warnings, shift };
   my $accepted;
-  my $id   = Mojo::IOLoop->server(address => '127.0.0.1', tls => 1, tls_timeout => 0.5, sub { $accepted++ });
+  my $options = {SSL_create_ctx_callback => sub {$accepted}};
+  weaken(my $cb = $options->{SSL_create_ctx_callback});
+  my $id = Mojo::IOLoop->server(
+    {address => '127.0.0.1', tls => 1, tls_options => $options, tls_timeout => 0.5} => sub { $accepted++ });
   my $port = Mojo::IOLoop->acceptor($id)->port;
+
+  # Only the connection should keep the callback alive
+  Mojo::IOLoop->acceptor($id)->on(
+    handshake => sub {
+      Mojo::IOLoop->next_tick(sub { %$options = () });
+    }
+  );
   my $idle = IO::Socket::IP->new(PeerAddr => '127.0.0.1', PeerPort => $port);
   my $closed;
   Mojo::IOLoop->singleton->reactor->io($idle => sub { $closed = !$idle->sysread(my $buffer, 1); Mojo::IOLoop->stop })
@@ -529,6 +542,8 @@ subtest 'TLS handshake timeout' => sub {
   Mojo::IOLoop->remove($id);
   ok $closed,    'connection has been closed';
   ok !$accepted, 'connection has not been accepted';
+  ok !$cb,       'connection has been destroyed';
+  is_deeply \@warnings, [], 'no warnings';
 };
 
 subtest 'Connection limit' => sub {

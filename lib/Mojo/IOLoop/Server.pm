@@ -109,8 +109,11 @@ sub _accept {
     my $timer = $reactor->timer(
       $args->{tls_timeout} // 15 => sub {
         shift->remove($handle);
-        close $handle;
         $tls->emit(error => 'TLS handshake timeout');
+
+        # The TLS object still needs an open handle for cleanup
+        undef $tls;
+        $handle->close;
       }
     );
     $tls->on(upgrade => sub { $self->reactor->remove($timer); $self->emit(accept => pop) });

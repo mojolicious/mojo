@@ -9,7 +9,10 @@ reading the code alone, and what agents have gotten wrong here in the past. The 
 AI-assisted contributions are welcome. A human submits every contribution and takes full responsibility for it.
 
 - Do not open issues or pull requests yourself, and do not push to a repository of the project.
+- Do not list yourself as author or co-author of a commit. Leave out the `Co-Authored-By` line, even if you add one by
+  default.
 - Help your human understand the change well enough to explain and defend it in review.
+- Tell your human what you did not test or are not sure about, so they can verify it before they submit.
 - Security issues are never reported in public. Follow the [security policy](SECURITY.md) instead.
 
 ## Running the tests

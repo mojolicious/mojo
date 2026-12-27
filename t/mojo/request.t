@@ -356,12 +356,13 @@ subtest 'Parse pipelined HTTP 1.1 messages exceeding leftover limit' => sub {
   is length($req->content->leftovers), 360138, 'right size';
   $req->parse("GET /five HTTP/1.1\x0d\x0a");
   $req->parse("Content-Length: 120000\x0d\x0a\x0d\x0a@{['e' x 120000]}");
-  is length($req->content->leftovers), 360138,       'right size';
-  is $req->error,                      undef,        'no error';
-  is $req->method,                     'GET',        'right method';
-  is $req->version,                    '1.1',        'right version';
-  is $req->url,                        '/one',       'right URL';
-  is $req->body,                       'a' x 120000, 'right content';
+  is length($req->content->leftovers), 360138, 'right size';
+  ok $req->is_limit_exceeded, 'limit is exceeded';
+  is $req->error->{message}, 'Maximum buffer size exceeded', 'right error';
+  is $req->method,           'GET',                          'right method';
+  is $req->version,          '1.1',                          'right version';
+  is $req->url,              '/one',                         'right URL';
+  is $req->body,             'a' x 120000,                   'right content';
 };
 
 subtest 'Parse pipelined HTTP 1.1 messages exceeding leftover limit (chunked)' => sub {
@@ -386,12 +387,13 @@ subtest 'Parse pipelined HTTP 1.1 messages exceeding leftover limit (chunked)' =
   is length($req->content->leftovers), 360138, 'right size';
   $req->parse("GET /five HTTP/1.1\x0d\x0a");
   $req->parse("Content-Length: 120000\x0d\x0a\x0d\x0a@{['e' x 120000]}");
-  is length($req->content->leftovers), 360138,       'right size';
-  is $req->error,                      undef,        'no error';
-  is $req->method,                     'GET',        'right method';
-  is $req->version,                    '1.1',        'right version';
-  is $req->url,                        '/one',       'right URL';
-  is $req->body,                       'a' x 120000, 'right content';
+  is length($req->content->leftovers), 360138, 'right size';
+  ok $req->is_limit_exceeded, 'limit is exceeded';
+  is $req->error->{message}, 'Maximum buffer size exceeded', 'right error';
+  is $req->method,           'GET',                          'right method';
+  is $req->version,          '1.1',                          'right version';
+  is $req->url,              '/one',                         'right URL';
+  is $req->body,             'a' x 120000,                   'right content';
 };
 
 subtest 'Parse HTTP 1.1 multipart request exceeding part limit' => sub {

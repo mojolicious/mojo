@@ -90,6 +90,7 @@ sub parse {
   else {
     $self->{real_size} += length $self->{pre_buffer} unless $self->{chunk_state};
     my $limit = $self->is_finished && length($self->{buffer}) > $self->max_leftover_size;
+    $self->{limit} = 1 if $limit;
     $self->{buffer} .= $self->{pre_buffer} unless $limit;
     $self->{pre_buffer} = '';
   }

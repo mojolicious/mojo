@@ -152,7 +152,7 @@ sub _finish {
   if (my $ws = delete $c->{next}) {
 
     # Successful upgrade
-    if ($ws->handshake->res->code == 101) {
+    if ($ws->handshake->res->code == 101 && !$tx->error) {
       $c->{tx} = $ws->established(1);
       weaken $self;
       $ws->on(resume => sub { $self && $self->_write($id) });

@@ -111,8 +111,8 @@ Mojo::Server - HTTP/WebSocket server base class
 =head1 DESCRIPTION
 
 L<Mojo::Server> is an abstract base class for HTTP/WebSocket servers and server interfaces, like L<Mojo::Server::CGI>,
-L<Mojo::Server::Daemon>, L<Mojo::Server::Hypnotoad>, L<Mojo::Server::Morbo>, L<Mojo::Server::Prefork> and
-L<Mojo::Server::PSGI>.
+L<Mojo::Server::Daemon>, L<Mojo::Server::Hypnotoad>, L<Mojo::Server::Morbo>, L<Mojo::Server::MSGI>,
+L<Mojo::Server::Prefork> and L<Mojo::Server::PSGI>.
 
 =head1 EVENTS
 

@@ -120,8 +120,11 @@ sub params { $_[0]->{params} ||= $_[0]->body_params->clone->append($_[0]->query_
 sub parse {
   my ($self, $env, $chunk) = (shift, ref $_[0] ? (shift, '') : (undef, shift));
 
-  # Parse CGI environment
-  $self->env($env)->_parse_env($env) if $env;
+  # Parse CGI environment or MSGI scope
+  if ($env) {
+    $self->env($env);
+    $env->{msgi} ? $self->_parse_scope($env) : $self->_parse_env($env);
+  }
 
   # Parse normal message
   if (($self->{state} // '') ne 'cgi') { $self->SUPER::parse($chunk) }
@@ -240,6 +243,28 @@ sub _parse_env {
   $self->_normalize_path;
 }
 
+sub _parse_scope {
+  my ($self, $scope) = @_;
+
+  # Bypass normal message parser
+  $self->{state} = 'cgi';
+
+  # Headers
+  my $headers = $self->headers;
+  my $list    = $scope->{headers};
+  for (my $i = 0; $i < @$list; $i += 2) { $headers->add($list->[$i] => $list->[$i + 1]) }
+
+  # Method/Version/Scheme
+  my $url = $self->method($scope->{method})->version($scope->{http_version})->url;
+  $url->base->scheme($scope->{scheme});
+
+  # Path/Query
+  $url->path->parse($scope->{path});
+  $url->query->parse($scope->{query_string}) if length $scope->{query_string};
+
+  $self->_normalize_path;
+}
+
 sub _start_line {
   my $self = shift;
 
@@ -314,7 +339,7 @@ L<Mojo::Message::Request> inherits all attributes from L<Mojo::Message> and impl
   my $env = $req->env;
   $req    = $req->env({PATH_INFO => '/'});
 
-Direct access to the C<CGI> or C<PSGI> environment hash if available.
+Direct access to the C<CGI> or C<PSGI> environment hash, or the MSGI scope, if available.
 
   # Check CGI version
   my $version = $req->env->{GATEWAY_INTERFACE};
@@ -489,8 +514,10 @@ requests by default.
 
   $req = $req->parse('GET /foo/bar HTTP/1.1');
   $req = $req->parse({PATH_INFO => '/'});
+  $req = $req->parse({type => 'http', msgi => {version => '1.0'}, method => 'GET', path => '/', ...});
 
-Parse HTTP request chunks or environment hash.
+Parse HTTP request chunks, environment hash or MSGI scope. Note that support for MSGI scopes is B<EXPERIMENTAL> and
+might change without warning!
 
 =head2 query_params
 

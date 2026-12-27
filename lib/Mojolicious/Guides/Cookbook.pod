@@ -530,6 +530,56 @@ But you could even use middleware right in your application.
     app->start;
   };
 
+=head2 MSGI/Scruffy
+
+MSGI is an interface between L<Mojolicious> and web servers, inspired by Python's ASGI. Unlike L<PSGI> it supports all
+real-time web features, such as WebSockets and C<async>/C<await>. The specification can be found in
+L<Mojolicious::Guides::MSGI>, and L<Scruffy> is the reference server, written in C for deployment behind a reverse
+proxy. Note that MSGI support is B<EXPERIMENTAL> and might change without warning!
+
+  $ scruffy ./script/my_app
+  Web application available at http://127.0.0.1:8080
+
+The operating mode of your application is set with the C<-m> option, which defaults to C<production>. And the C<-p>
+option can be used to enable proxy support, this allows L<Mojolicious> to automatically pick up the
+C<X-Forwarded-For> and C<X-Forwarded-Proto> headers.
+
+  $ scruffy -p -l http://127.0.0.1:8080 -w 8 ./script/my_app
+  Web application available at http://127.0.0.1:8080
+
+Your application is loaded in the worker processes, so for a zero downtime software upgrade (hot deployment) all you
+have to do, is to send the manager process a C<HUP> signal. It will replace the workers with new ones, one at a time.
+
+Applications that keep state in the process, such as a list of connected WebSocket clients, need a single worker. If
+that is only true for a part of your application, you can start a second server for it, and let the reverse proxy
+decide where requests go.
+
+  $ scruffy -p -l http://127.0.0.1:8080 -w 8 ./script/my_app
+  $ scruffy -p -l http://127.0.0.1:8081 -w 1 ./script/my_app
+
+  upstream myapp {
+    server 127.0.0.1:8080;
+  }
+  upstream myapp_chat {
+    server 127.0.0.1:8081;
+  }
+  server {
+    listen 80;
+    server_name localhost;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    location / {
+      proxy_pass http://myapp;
+    }
+    location /chat {
+      proxy_pass http://myapp_chat;
+    }
+  }
+
 =head2 Rewriting
 
 Sometimes you might have to deploy your application in a blackbox environment where you can't just change the server

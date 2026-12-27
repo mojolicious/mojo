@@ -1,5 +1,9 @@
 
 9.58  UNRELEASED
+  - Added EXPERIMENTAL module Mojo::Server::MSGI.
+  - Added EXPERIMENTAL support for MSGI scopes to parse method in Mojo::Message::Request.
+  - Added MSGI guide.
+  - Improved cookbook with MSGI deployment recipe.
   - Improved performance of Mojo::Promise, promises also no longer get slower the more of them are pending.
 
 9.57  2026-12-27

@@ -2699,6 +2699,65 @@ subtest 'Headers from a request with different content' => sub {
   };
 };
 
+subtest 'Parse MSGI scope' => sub {
+  my $scope = {
+    type         => 'http',
+    msgi         => {version => '1.0'},
+    http_version => '1.0',
+    method       => 'POST',
+    scheme       => 'https',
+    path         => '/foo%20bar/baz',
+    query_string => 'lalala=23&bar=baz',
+    headers      => ['host', 'localhost:8080', 'content-length', 11, 'accept', 'a', 'accept', 'b']
+  };
+
+  subtest 'Request with body' => sub {
+    my $req = Mojo::Message::Request->new;
+    my $body;
+    $req->content->on(body => sub { $body++ });
+    $req->parse($scope);
+    is $body, 1, 'body event has been emitted once';
+    ok !$req->is_finished, 'request is not finished';
+    $req->parse('Hello ')->parse('World');
+    is $body, 1, 'body event has been emitted once';
+    ok $req->is_finished, 'request is finished';
+    is $req->method,          'POST',                                                   'right method';
+    is $req->version,         '1.0',                                                    'right version';
+    is $req->url->path,       '/foo%20bar/baz',                                         'right path';
+    is $req->url->query,      'lalala=23&bar=baz',                                      'right query';
+    is $req->url->base->host, 'localhost',                                              'right base host';
+    is $req->url->base->port, 8080,                                                     'right base port';
+    is $req->headers->accept, 'a, b',                                                   'right "Accept" value';
+    is $req->body,            'Hello World',                                            'right content';
+    is $req->env,             $scope,                                                   'right scope';
+    is $req->url->to_abs,     'https://localhost:8080/foo%20bar/baz?lalala=23&bar=baz', 'right absolute URL';
+  };
+
+  subtest 'Request without body' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse({%$scope, method => 'GET', scheme => 'http', query_string => '', headers => ['host', 'localhost']});
+    ok $req->is_finished, 'request is finished';
+    is $req->method,      'GET',                            'right method';
+    is $req->url->to_abs, 'http://localhost/foo%20bar/baz', 'right absolute URL';
+    is $req->body,        '',                               'no content';
+  };
+
+  subtest 'Bad path' => sub {
+    my $req = Mojo::Message::Request->new;
+    $req->parse({%$scope, method => 'GET', path => '/foo/%2e%2e/bar', headers => []});
+    ok $req->is_finished, 'request is finished';
+    is $req->error->{message}, 'Bad request path', 'right error';
+  };
+
+  subtest 'Maximum message size' => sub {
+    my $req = Mojo::Message::Request->new(max_message_size => 5);
+    $req->parse($scope)->parse('Hello World');
+    ok $req->is_finished,       'request is finished';
+    ok $req->is_limit_exceeded, 'limit is exceeded';
+    is $req->error->{message}, 'Maximum message size exceeded', 'right error';
+  };
+};
+
 subtest 'Abstract methods' => sub {
   eval { Mojo::Message->cookies };
   like $@, qr/Method "cookies" not implemented by subclass/, 'right error';

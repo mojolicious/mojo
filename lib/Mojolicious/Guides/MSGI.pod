@@ -1,0 +1,348 @@
+
+=encoding utf8
+
+=head1 NAME
+
+Mojolicious::Guides::MSGI - Mojo Server Gateway Interface
+
+=head1 OVERVIEW
+
+This document is the specification for version C<1.0> of MSGI, the Mojo Server Gateway Interface. MSGI is an interface
+between web servers and L<Mojolicious> applications, with support for everything we call the real-time web, which
+includes HTTP with streaming requests and responses, Server-Sent Events and WebSockets. It was inspired by Python's
+ASGI. Note that MSGI is B<EXPERIMENTAL> and might change without warning!
+
+The key words "MUST", "MUST NOT", "SHOULD", "SHOULD NOT" and "MAY" in this document are to be interpreted as described
+in L<RFC 2119|https://tools.ietf.org/html/rfc2119>.
+
+=head1 CONCEPTS
+
+An MSGI server accepts connections, takes care of the wire protocols and turns them into events. An MSGI application
+receives events about what the client did, and sends events to tell the server what to do. Everything that is not
+about a single connection, like routing or sessions, is up to the application.
+
+=head2 Applications
+
+An application is a code reference. The server calls it once for every scope, with a hash reference describing the
+scope, and two code references for receiving and sending events.
+
+  use Mojo::Base -strict, -signatures, -async_await;
+
+  my $app = async sub ($scope, $receive, $send) {
+    await $send->({type => 'http.response.start', status => 200, headers => ['Content-Type' => 'text/plain']});
+    await $send->({type => 'http.response.body', body => 'Hello World!'});
+  };
+
+The application MUST return a L<Mojo::Promise> object that gets settled when the application is done with the scope.
+The C<async> keyword from L<Future::AsyncAwait> takes care of that, but it is not required. If the promise is rejected
+or the application throws an exception, the server MUST respond with a C<500> status if no response has been started
+yet, and close the connection otherwise. The same applies if the promise is resolved before the response is complete.
+
+=head2 Scopes
+
+A scope is the lifetime of an HTTP request or a WebSocket connection. It is described by a hash reference with the
+key C<type>, the key C<msgi>, and more keys that depend on the type. The value of C<msgi> is a hash reference with the
+key C<version>, containing the version of this specification the server implements.
+
+Applications MUST throw an exception for scope types they do not support, and MUST ignore keys they do not know. The
+hash reference belongs to the application, servers MUST NOT use it again.
+
+=head2 Events
+
+An event is a hash reference with the key C<type>, and more keys that depend on the type.
+
+  my $event = await $receive->();
+
+The code reference for receiving events takes no arguments and MUST return a L<Mojo::Promise> object that gets resolved
+with the next event. Applications MUST NOT call it again before that promise has been resolved.
+
+  await $send->({type => 'http.response.body', body => 'Hello World!'});
+
+The code reference for sending events takes an event and MUST return a L<Mojo::Promise> object. The promise gets
+resolved when the server is ready for more events, and rejected if the connection has been closed. The connection is
+always open when the application gets called, so promises for events that are sent before the application returns
+from that call MUST NOT be rejected. Applications that send a lot of data SHOULD wait for the promise, since it is the
+only way for the server to slow them down. Events are processed in the order they were sent. The server MUST throw an
+exception for events it does not know, events that are not allowed at that point, and events with invalid values.
+
+=head2 Strings
+
+All strings in scopes and events are byte strings, this includes the text of WebSocket messages. Applications decode
+and encode characters themselves.
+
+=head2 Headers
+
+Headers are array references with alternating names and values. Headers with the same name appear more than once,
+in their original order.
+
+  ['host', 'example.com', 'accept', '*/*', 'cookie', 'a=b']
+
+Servers MUST convert the names of request headers to lower case. Applications MAY send names in any case, and MUST NOT
+send names or values that contain carriage return or line feed characters.
+
+=head2 Event loop
+
+The event loop is L<Mojo::IOLoop/"singleton">. The server MUST call the application, resolve and reject promises from
+that event loop, and it MUST keep the event loop running for as long as there are scopes. Applications MUST NOT stop
+or block the event loop. Servers MAY handle connections in more than one process, each with its own event loop, so
+applications SHOULD NOT expect scopes to share memory.
+
+=head1 HTTP
+
+The scope type C<http> covers a single HTTP request and its response.
+
+=head2 Scope
+
+  {
+    type         => 'http',
+    msgi         => {version => '1.0'},
+    http_version => '1.1',
+    method       => 'GET',
+    scheme       => 'http',
+    path         => '/foo%20bar',
+    query_string => 'baz=yada',
+    headers      => ['host', 'example.com'],
+    client       => ['192.0.2.1', 54321],
+    server       => ['192.0.2.2', 8080]
+  }
+
+=over 2
+
+=item http_version
+
+The HTTP version, C<1.0> or C<1.1>.
+
+=item method
+
+The request method, as received.
+
+=item scheme
+
+The scheme of the connection, C<http> or C<https>.
+
+=item path
+
+The path of the request target, as received and without percent-decoding. It always starts with a slash. Servers MUST
+accept request targets in origin-form and absolute-form, and MAY respond with a C<400> status to everything else.
+
+=item query_string
+
+The query of the request target, as received and without the question mark. An empty string if there is no query.
+
+=item headers
+
+The request headers, as received.
+
+=item client
+
+An array reference with the address and port of the client. Not present if they are not known, like for UNIX domain
+sockets.
+
+=item server
+
+An array reference with the address and port the connection was accepted on. Not present if they are not known, like
+for UNIX domain sockets.
+
+=back
+
+=head2 http.request
+
+  {type => 'http.request', body => 'Hello', more_body => 1}
+
+Received for a chunk of the request body. The key C<body> defaults to an empty string. If C<more_body> is missing or
+false, the request body is complete.
+
+Requests without a C<Content-Length> or C<Transfer-Encoding> header have no body, and applications do not need to
+receive an event for them.
+
+=head2 http.disconnect
+
+  {type => 'http.disconnect'}
+
+Received when the client has closed the connection, or when the response is complete. Once it has been received, all
+following calls receive it again.
+
+=head2 http.response.start
+
+  {type => 'http.response.start', status => 200, headers => ['Content-Type' => 'text/plain']}
+
+Sent to start the response. The key C<headers> defaults to an empty array reference. The server MAY wait for the first
+L</"http.response.body"> event before it sends anything to the client.
+
+=head2 http.response.body
+
+  {type => 'http.response.body', body => 'Hello World!', more_body => 0}
+
+Sent for a chunk of the response body. The key C<body> defaults to an empty string. If C<more_body> is missing or
+false, the response is complete and no more events can be sent.
+
+=head2 Server requirements
+
+Message framing is the responsibility of the server, as described in L<RFC 9112|https://tools.ietf.org/html/rfc9112>.
+
+=over 2
+
+=item *
+
+Malformed requests MUST NOT reach the application, the server responds to them itself.
+
+=item *
+
+Request bodies MUST be received without transfer coding. The C<Transfer-Encoding> header stays in the scope, so the
+application can tell that the size of the body is not known in advance.
+
+=item *
+
+The server SHOULD NOT read more of the request body than the application is ready to receive. Limiting the size of
+request bodies is up to the application, which can complete the response at any time. The server MUST NOT use a
+connection again that still has an unread request body.
+
+=item *
+
+If the application has sent a C<Content-Length> header, the server MUST close the connection if the size of the
+response body does not match. Without it, the server uses chunked transfer coding, or closes the connection after the
+response if the client does not support that.
+
+=item *
+
+A C<Transfer-Encoding> header sent by the application MUST be ignored. If the application has sent a C<Connection>
+header with the value C<close>, the server MUST close the connection after the response.
+
+=item *
+
+The server MUST NOT send a response body for C<HEAD> requests and responses with a C<204> or C<304> status, but the
+application is still allowed to send one.
+
+=item *
+
+The server SHOULD add a C<Date> header to responses that do not have one.
+
+=back
+
+=head1 WEBSOCKET
+
+The scope type C<websocket> covers a WebSocket connection, from the opening handshake to the end of the connection.
+The scope has the same keys as the one for L</"HTTP">, with the request of the opening handshake.
+
+  {
+    type         => 'websocket',
+    msgi         => {version => '1.0'},
+    http_version => '1.1',
+    method       => 'GET',
+    scheme       => 'http',
+    path         => '/echo',
+    query_string => '',
+    headers      => ['host', 'example.com', 'sec-websocket-protocol', 'v1.chat'],
+    client       => ['192.0.2.1', 54321],
+    server       => ['192.0.2.2', 8080]
+  }
+
+  my $app = async sub ($scope, $receive, $send) {
+    await $send->({type => 'websocket.accept'});
+    while (1) {
+      my $event = await $receive->();
+      last if $event->{type} eq 'websocket.disconnect';
+      await $send->({%$event, type => 'websocket.send'});
+    }
+  };
+
+The first event the application sends MUST be L</"websocket.accept"> to accept the handshake, or
+L</"http.response.start"> to reject it with a normal HTTP response.
+
+=head2 websocket.accept
+
+  {type => 'websocket.accept', headers => ['Sec-WebSocket-Protocol' => 'v1.chat'], compression => 1}
+
+Sent to accept the handshake. The key C<headers> defaults to an empty array reference. The headers C<Connection>,
+C<Sec-WebSocket-Accept>, C<Sec-WebSocket-Extensions> and C<Upgrade> are the responsibility of the server, and MUST be
+ignored if the application sends them. A true value for C<compression> asks the server to use the
+C<permessage-deflate> extension, which it MAY ignore.
+
+=head2 websocket.receive
+
+  {type => 'websocket.receive', text => 'Hello World!'}
+  {type => 'websocket.receive', binary => "\x00\x01\x02"}
+
+Received for a complete message, with either the key C<text> or the key C<binary>. Text messages are UTF-8 encoded.
+
+=head2 websocket.disconnect
+
+  {type => 'websocket.disconnect', code => 1000, reason => 'Bye'}
+
+Received when the connection has been closed, by either side. The key C<code> contains the status code of the
+connection, as described in L<RFC 6455, section 7.1.5|https://tools.ietf.org/html/rfc6455#section-7.1.5>, which is
+C<1006> if the connection has been closed without a closing handshake. The key C<reason> defaults to an empty string.
+Once it has been received, all following calls receive it again.
+
+=head2 websocket.send
+
+  {type => 'websocket.send', text => 'Hello World!'}
+  {type => 'websocket.send', binary => "\x00\x01\x02"}
+
+Sent for a complete message, with either the key C<text> or the key C<binary>. Text messages MUST be UTF-8 encoded.
+
+=head2 websocket.close
+
+  {type => 'websocket.close', code => 1000, reason => 'Bye'}
+
+Sent to close the connection. The keys C<code> and C<reason> are optional. The server performs the closing handshake,
+and no more events can be sent.
+
+=head2 Server requirements
+
+The WebSocket protocol is the responsibility of the server, as described in
+L<RFC 6455|https://tools.ietf.org/html/rfc6455> and L<RFC 7692|https://tools.ietf.org/html/rfc7692>.
+
+=over 2
+
+=item *
+
+Handshake requests that are not valid MUST NOT reach the application, the server responds to them itself.
+
+=item *
+
+The server takes care of masking, fragmentation and compression. Applications only see complete messages.
+
+=item *
+
+The server MUST respond to ping frames, and MAY send ping frames of its own to keep the connection alive.
+
+=item *
+
+Text messages that are not valid UTF-8 MUST NOT reach the application, the server closes the connection with the
+status code C<1007>.
+
+=item *
+
+The server SHOULD limit the size of messages, and close the connection with the status code C<1009> if a message is
+too large.
+
+=item *
+
+The server SHOULD NOT read more messages than the application is ready to receive.
+
+=back
+
+=head1 MOJOLICIOUS
+
+L<Mojolicious> applications are turned into MSGI applications with L<Mojo::Server::MSGI>.
+
+  use Mojolicious::Lite -signatures;
+  use Mojo::Server::MSGI;
+
+  get '/' => {text => 'Hello World!'};
+
+  my $app = Mojo::Server::MSGI->new(app => app)->to_msgi_app;
+
+=head1 MORE
+
+You can continue with L<Mojolicious::Guides> now or take a look at the L<Mojolicious
+wiki|https://github.com/mojolicious/mojo/wiki>, which contains a lot more documentation and examples by many different
+authors.
+
+=head1 SUPPORT
+
+If you have any questions the documentation might not yet answer, don't hesitate to ask in the
+L<Forum|https://forum.mojolicious.org>, or on L<IRC|https://web.libera.chat/#mojo>.
+
+=cut

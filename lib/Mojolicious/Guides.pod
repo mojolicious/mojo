@@ -100,6 +100,10 @@ Powerful yet elegant testing techniques and tools for L<Mojolicious> and other w
 
 Cooking with L<Mojolicious>, recipes for every taste.
 
+=item L<Mojolicious::Guides::MSGI>
+
+The Mojo Server Gateway Interface, for web servers that want to run L<Mojolicious> applications.
+
 =item L<Mojolicious::Guides::Contributing>
 
 Become a part of the ongoing L<Mojolicious> development.
@@ -309,6 +313,8 @@ This is the class hierarchy of the L<Mojolicious> distribution.
 =item * L<Mojo::Server::Prefork>
 
 =back
+
+=item * L<Mojo::Server::MSGI>
 
 =item * L<Mojo::Server::PSGI>
 

@@ -161,10 +161,16 @@ get '/promises/write_chunk' => sub {
 
 get '/promises/closed' => sub {
   my $c = shift;
-  $c->write_chunk_p('x' x 10000000)->catch(sub { $c->stash->{error} = shift });
+  $c->write_chunk_p('Hello')->catch(sub { $c->stash->{error} = shift });
+  Mojo::IOLoop->stream($c->tx->connection)->close;
 };
 
-get '/promises/unhandled' => sub { shift->write_chunk_p('x' x 10000000) };
+get '/promises/unhandled' => sub {
+  my $c       = shift;
+  my $promise = $c->write_chunk_p('Hello');
+  Mojo::IOLoop->stream($c->tx->connection)->close;
+  return $promise;
+};
 
 get '/promises/exception' => sub {
   my $c       = shift;

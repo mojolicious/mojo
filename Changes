@@ -1,4 +1,6 @@
 
+9.58  UNRELEASED
+
 9.57  2026-12-27
   - Added EXPERIMENTAL accept, write_chunk_p, write_p and write_sse_p methods to Mojolicious::Controller.
   - Added EXPERIMENTAL continue event and accept, has_message, receive_p and send_p methods to

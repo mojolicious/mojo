@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security issues
+    url: https://github.com/mojolicious/mojo/security/advisories/new
+    about: Please report security issues privately, as described in SECURITY.md.
+  - name: Questions and feature ideas
+    url: https://github.com/mojolicious/mojo/discussions
+    about: Ask questions and discuss new features in the forum first.

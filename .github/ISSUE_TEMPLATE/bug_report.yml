@@ -1,0 +1,37 @@
+name: Bug report
+description: Report a reproducible problem with Mojolicious
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The Mojolicious and Perl versions, and the operating system you are using.
+      placeholder: Mojolicious 9.xx, Perl 5.xx, Linux
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce the behavior
+      description: Please include a minimal, self-contained test case, ideally a .t test using Test::Mojo.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I reproduced this problem myself with the latest release of Mojolicious.
+          required: true

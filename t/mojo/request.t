@@ -2697,6 +2697,40 @@ subtest 'Headers from a request with different content' => sub {
     $req->content->write('Hello');
     is $req->fix_headers->headers->content_length, 100, 'right "Content-Length" value';
   };
+
+  subtest 'Dynamic content (chunked)' => sub {
+    my $req = Mojo::Message::Request->new(method => 'PUT');
+    $req->headers->content_length(100);
+    $req->content->write_chunk('Hello');
+    is $req->fix_headers->headers->content_length, undef,     'no "Content-Length" value';
+    is $req->headers->transfer_encoding,           'chunked', 'right "Transfer-Encoding" value';
+  };
+};
+
+subtest 'Build headers before the content has been received' => sub {
+  my $build = sub {
+    my $req = Mojo::Message::Request->new;
+    $req->content->on(body => sub { $req->build_headers });
+    $req->parse($_) for @_;
+    return $req;
+  };
+
+  subtest 'Content-Length' => sub {
+    my $req = $build->("POST / HTTP/1.1\x0d\x0aContent-Length: 5\x0d\x0a\x0d\x0a", 'Hello');
+    ok $req->is_finished, 'request is finished';
+    is $req->body,               'Hello', 'right content';
+    is $req->content->leftovers, '',      'no leftovers';
+  };
+
+  subtest 'Chunked' => sub {
+    my $req = $build->(
+      "POST / HTTP/1.1\x0d\x0aTransfer-Encoding: chunked\x0d\x0a\x0d\x0a",
+      "5\x0d\x0aHello\x0d\x0a0\x0d\x0a\x0d\x0a"
+    );
+    ok $req->is_finished, 'request is finished';
+    is $req->body,               'Hello', 'right content';
+    is $req->content->leftovers, '',      'no leftovers';
+  };
 };
 
 subtest 'Abstract methods' => sub {

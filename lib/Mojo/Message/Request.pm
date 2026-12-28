@@ -72,11 +72,15 @@ sub extract_start_line {
 
 sub fix_headers {
   my $self = shift;
-  return $self if $self->{fix};
+
+  # The parser still needs the original headers
+  my $content = $self->content;
+  return $self if $self->{fix} || $content->is_parsing_body;
 
   # Headers might have been copied from another request with different content
   my $headers = $self->headers;
-  unless ($self->content->is_dynamic) { $headers->remove($_) for qw(Content-Length Transfer-Encoding) }
+  if    (!$content->is_dynamic) { $headers->remove($_) for qw(Content-Length Transfer-Encoding) }
+  elsif ($content->is_chunked)  { $headers->remove('Content-Length') }
   $self->SUPER::fix_headers(@_);
 
   # Empty
@@ -435,7 +439,8 @@ Extract request-line from string.
 
   $req = $req->fix_headers;
 
-Make sure request has all required headers.
+Make sure request has all required headers, and replace C<Content-Length> and C<Transfer-Encoding> headers that do not
+match the content.
 
 =head2 get_start_line_chunk
 

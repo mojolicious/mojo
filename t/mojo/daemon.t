@@ -561,6 +561,31 @@ subtest 'Bad requests' => sub {
   };
 };
 
+subtest 'Headers built before the body has been received' => sub {
+  my $daemon = Mojo::Server::Daemon->new({listen => ['http://127.0.0.1'], silent => 1});
+  $daemon->app->hook(
+    after_build_tx => sub {
+      my $tx = shift;
+      $tx->req->content->on(body => sub { $tx->req->build_headers });
+    }
+  );
+  my $port = $daemon->start->ports->[0];
+  my @requests;
+  $daemon->on(request => sub { push @requests, pop->req->url->path->to_string });
+  my $body = "GET /body HTTP/1.1\x0d\x0a\x0d\x0a";
+  my $head = "POST /upload HTTP/1.1\x0d\x0aContent-Length: @{[length $body]}\x0d\x0a\x0d\x0a";
+  my $next = "GET /next HTTP/1.1\x0d\x0aConnection: close\x0d\x0a\x0d\x0a";
+  Mojo::IOLoop->client(
+    {port => $port} => sub {
+      my ($loop, $err, $stream) = @_;
+      $stream->on(close => sub { Mojo::IOLoop->stop });
+      $stream->write("$head$body$next");
+    }
+  );
+  Mojo::IOLoop->start;
+  is_deeply \@requests, ['/upload', '/next'], 'body has not been handled as another request';
+};
+
 subtest 'Body does not match "Content-Length"' => sub {
   my $file = tempfile;
   my $app  = Mojolicious->new;

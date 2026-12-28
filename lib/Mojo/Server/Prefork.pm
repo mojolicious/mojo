@@ -42,6 +42,10 @@ sub ensure_pid_file {
   # Create PID file (without following symbolic links)
   my $flags = O_CREAT | O_EXCL | O_WRONLY;
   if (my $err = eval { $file->open($flags)->syswrite("$pid\n") // die $!; $file->chmod(0644) } ? undef : $@) {
+
+    # Another process has been faster
+    return if $!{EEXIST} && -e $file;
+
     $self->app->log->error(qq{Can't create process id file "$file": $err})
       and die qq{Can't create process id file "$file": $err};
   }

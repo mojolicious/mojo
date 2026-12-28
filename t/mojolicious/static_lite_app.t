@@ -403,6 +403,7 @@ subtest 'Hidden inline file' => sub {
 subtest 'Hidden inline templates' => sub {
   $t->get_ok('/hidden.html.ep')->status_is(404)->content_unlike(qr/Unreachable template/);
   $t->get_ok('/hidden.html+phone.ep')->status_is(404)->content_unlike(qr/Unreachable template/);
+  $t->get_ok('/hidden.en-US.ep')->status_is(404)->content_unlike(qr/Unreachable template/);
   $t->get_ok('/some.dir+test/hidden.html+phone.ep')->status_is(404)->content_unlike(qr/Unreachable template/);
 };
 
@@ -564,6 +565,9 @@ Unreachable file.
 Unreachable template.
 
 @@ hidden.html+phone.ep
+Unreachable template.
+
+@@ hidden.en-US.ep
 Unreachable template.
 
 @@ some.dir+test/hidden.html+phone.ep

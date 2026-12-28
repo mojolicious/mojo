@@ -4,9 +4,13 @@
   - Improved performance of secure_compare function in Mojo::Util by up to 18x.
   - Improved performance of to_route and to_string methods in Mojo::Path, path_query method in Mojo::URL and stash
     method in Mojolicious::Controller, requests that render templates are up to 9% faster.
+  - Fixed a security issue in Mojolicious::Static where the source of templates with formats containing non-word
+    characters from the DATA section was served as static files. (CVE-2026-161323)
   - Fixed a bug in Mojo::Message::Request where generating the headers of a request that was still being received could
     cause its content to be handled as another request.
   - Fixed a bug in Mojo::Message::Request where chunked requests could be sent with a Content-Length header.
+  - Fixed a bug in Mojolicious::Command::Author::inflate where templates with variants or formats containing non-word
+    characters were written to the public directory.
 
 9.57  2026-12-27
   - Added EXPERIMENTAL accept, write_chunk_p, write_p and write_sse_p methods to Mojolicious::Controller.

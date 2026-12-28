@@ -492,11 +492,26 @@ $buffer = '';
 like $buffer, qr/Unknown option: unknown/, 'right output';
 chdir $cwd;
 
-# inflate
-require Mojolicious::Command::Author::inflate;
-my $inflate = Mojolicious::Command::Author::inflate->new;
-ok $inflate->description, 'has a description';
-like $inflate->usage, qr/inflate/, 'has usage information';
+subtest 'inflate' => sub {
+  require Mojolicious::Command::Author::inflate;
+  my $inflate = Mojolicious::Command::Author::inflate->new;
+  ok $inflate->description, 'has a description';
+  like $inflate->usage, qr/inflate/, 'has usage information';
+  $inflate->app->renderer->classes(['main']);
+  my $dir = tempdir CLEANUP => 1;
+  chdir $dir;
+  $buffer = '';
+  {
+    open my $handle, '>', \$buffer;
+    local *STDOUT = $handle;
+    $inflate->run;
+  }
+  like $buffer, qr/static\.txt/, 'right output';
+  ok -e $inflate->rel_file('public/static.txt'),            'static file exists';
+  ok -e $inflate->rel_file('templates/test.html+phone.ep'), 'template with variant exists';
+  ok -e $inflate->rel_file('templates/test.en-US.ep'),      'template with non-word format exists';
+  chdir $cwd;
+};
 
 subtest 'prefork' => sub {
   require Mojolicious::Command::prefork;
@@ -649,3 +664,13 @@ $buffer = '';
 like $buffer, qr/works!/, 'right output';
 
 done_testing();
+
+__DATA__
+@@ static.txt
+Static file.
+
+@@ test.html+phone.ep
+Template with variant.
+
+@@ test.en-US.ep
+Template with non-word format.

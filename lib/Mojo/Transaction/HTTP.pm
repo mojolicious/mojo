@@ -98,26 +98,6 @@ sub _body {
   return $buffer // '';
 }
 
-sub _headers {
-  my ($self, $msg, $head) = @_;
-
-  # Prepare header chunk
-  my $buffer  = $msg->get_header_chunk($self->{offset});
-  my $written = defined $buffer ? length $buffer : 0;
-  $self->{write}  -= $written;
-  $self->{offset} += $written;
-
-  # Switch to body
-  if ($self->{write} <= 0) {
-    @$self{qw(http_state offset)} = ('body', 0);
-
-    # Response without body
-    $self->completed->{http_state} = 'empty' if $head && $self->is_empty;
-  }
-
-  return $buffer;
-}
-
 sub _info {
   my ($self, $chunk) = @_;
   return $self->{info} if $self->{info};
@@ -136,38 +116,25 @@ sub _info {
   return $self->{info} = $res->new;
 }
 
-sub _start_line {
-  my ($self, $msg) = @_;
-
-  # Prepare start-line chunk
-  my $buffer  = $msg->get_start_line_chunk($self->{offset});
-  my $written = defined $buffer ? length $buffer : 0;
-  $self->{write}  -= $written;
-  $self->{offset} += $written;
-
-  # Switch to headers
-  @$self{qw(http_state write offset)} = ('headers', $msg->header_size, 0) if $self->{write} <= 0;
-
-  return $buffer;
-}
-
 sub _write {
   my ($self, $server) = @_;
 
   # Client starts writing right away
   return '' unless $server ? $self->{writing} : ($self->{writing} //= 1);
 
-  # Nothing written yet
-  $self->{$_} ||= 0 for qw(offset write);
-  my $msg = $server ? $self->res : $self->req;
-  @$self{qw(http_state write)} = ('start_line', $msg->start_line_size) unless $self->{http_state};
-
-  # Start-line
+  # Start-line and headers
+  my $msg   = $server ? $self->res : $self->req;
   my $chunk = '';
-  $chunk .= $self->_start_line($msg) if $self->{http_state} eq 'start_line';
+  unless ($self->{http_state}) {
+    $chunk = $msg->get_start_line_chunk(0) . $msg->get_header_chunk(0);
 
-  # Headers
-  $chunk .= $self->_headers($msg, $server) if $self->{http_state} eq 'headers';
+    # More than a single chunk
+    $chunk = $msg->build_start_line . $msg->build_headers if length $chunk >= 131072;
+
+    # Response without body
+    @$self{qw(http_state offset)} = ('body', 0);
+    $self->completed->{http_state} = 'empty' if $server && $self->is_empty;
+  }
 
   # Body
   $chunk .= $self->_body($msg, $server) if $self->{http_state} eq 'body';

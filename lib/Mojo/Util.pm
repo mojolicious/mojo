@@ -502,9 +502,7 @@ sub url_unescape {
 
 sub xml_escape {
   return $_[0] if ref $_[0] && ref $_[0] eq 'Mojo::ByteStream';
-  my $str = shift // '';
-  $str =~ s/([&<>"'])/$XML{$1}/ge;
-  return $str;
+  return ($_[0] // '') =~ s/([&<>"'])/$XML{$1}/ger;
 }
 
 sub xor_encode {

@@ -172,6 +172,14 @@ $app->routes->any(
   }
 );
 
+$app->routes->get(
+  '/large_headers' => sub {
+    my $c = shift;
+    $c->res->headers->header("X-Test-$_" => 'a' x 8000) for 1 .. 20;
+    $c->render(text => 'Large!');
+  }
+);
+
 $app->routes->any('/*whatever' => {text => 'Whatever!'});
 
 subtest 'Normal request' => sub {
@@ -179,6 +187,15 @@ subtest 'Normal request' => sub {
   ok $tx->keep_alive, 'will be kept alive';
   is $tx->res->code, 200,         'right status';
   is $tx->res->body, 'Whatever!', 'right content';
+};
+
+subtest 'Headers larger than a single chunk' => sub {
+  my $tx = $ua->get('/large_headers');
+  ok $tx->keep_alive, 'will be kept alive';
+  is $tx->res->code,                         200,        'right status';
+  is $tx->res->headers->header('X-Test-1'),  'a' x 8000, 'right "X-Test-1" value';
+  is $tx->res->headers->header('X-Test-20'), 'a' x 8000, 'right "X-Test-20" value';
+  is $tx->res->body,                         'Large!',   'right content';
 };
 
 subtest 'Keep-alive request' => sub {

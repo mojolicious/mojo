@@ -6,6 +6,13 @@ use Test::More;
 use Mojo::IOLoop;
 use Scalar::Util 'refaddr';
 
+package Mojo::PromiseTest;
+use Mojo::Base 'Mojo::Promise';
+
+has ioloop => sub { Mojo::IOLoop->new };
+
+package main;
+
 subtest 'Resolved' => sub {
   my $promise = Mojo::Promise->new;
   my (@results, @errors);
@@ -223,6 +230,28 @@ subtest 'Clone' => sub {
   $loop->one_tick;
   is_deeply \@results, ['success'], 'promise resolved';
   is_deeply \@errors,  [],          'promise not rejected';
+};
+
+subtest 'Event loop' => sub {
+  subtest 'Event loop per promise' => sub {
+    my $promise  = Mojo::PromiseTest->new;
+    my $promise2 = $promise->then(sub { @_, 'second' });
+    isnt $promise->ioloop, Mojo::IOLoop->singleton, 'not the singleton';
+    is $promise2->ioloop,  $promise->ioloop,        'same loop';
+    my @results;
+    $promise2->then(sub { @results = @_ });
+    $promise->resolve('first');
+    $promise->ioloop->one_tick for 1 .. 2;
+    is_deeply \@results, ['first', 'second'], 'promise resolved';
+  };
+
+  subtest 'Destroyed event loop' => sub {
+    my $loop    = Mojo::IOLoop->new;
+    my $promise = Mojo::Promise->new->ioloop($loop);
+    undef $loop;
+    is $promise->ioloop,        undef, 'no loop';
+    is $promise->clone->ioloop, undef, 'no loop';
+  };
 };
 
 subtest 'Exception in chain' => sub {

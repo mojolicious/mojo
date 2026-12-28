@@ -409,7 +409,8 @@ sub secure_compare {
   my ($one, $two) = @_;
   my $r = length $one != length $two;
   $two = $one if $r;
-  $r |= ord(substr $one, $_) ^ ord(substr $two, $_) for 0 .. length($one) - 1;
+  utf8::encode $_ for $one, $two;
+  $r |= ($one ^ $two) =~ tr/\0//c;
   return $r == 0;
 }
 

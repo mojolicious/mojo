@@ -280,7 +280,7 @@ sub signed_cookie {
   return $self->cookie($name, "$value--$sum", $options);
 }
 
-sub stash { Mojo::Util::_stash(stash => @_) }
+sub stash { @_ > 1 ? Mojo::Util::_stash(stash => @_) : ($_[0]{stash} //= {}) }
 
 sub url_for {
   my ($self, $target) = (shift, shift // '');

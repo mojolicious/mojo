@@ -75,8 +75,11 @@ sub to_dir {
 }
 
 sub to_route {
-  my $clone = shift->clone;
-  return '/' . join '/', @{$clone->parts}, $clone->trailing_slash ? '' : ();
+  my $self = shift;
+
+  # Parsing would change how the path gets stringified
+  $self = $self->clone unless $self->{parts};
+  return '/' . join '/', @{$self->parts}, $self->trailing_slash ? '' : ();
 }
 
 sub to_string {
@@ -84,7 +87,8 @@ sub to_string {
 
   # Path
   my $charset = $self->charset;
-  if (defined(my $path = $self->{path})) {
+  unless ($self->{parts}) {
+    my $path = $self->{path} // '';
     $path = encode $charset, $path if $charset;
     return url_escape $path, '^A-Za-z0-9\-._~!$&\'()*+,;=%:@/';
   }

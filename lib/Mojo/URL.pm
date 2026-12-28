@@ -95,7 +95,7 @@ sub path_query {
     return defined $2 ? $self->path($1)->query($2) : $self->path($1);
   }
 
-  my $query = $self->query->to_string;
+  my $query = $self->{query} ? $self->{query}->to_string : '';
   return $self->path->to_string . (length $query ? "?$query" : '');
 }
 

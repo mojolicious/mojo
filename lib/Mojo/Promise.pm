@@ -62,7 +62,8 @@ sub catch { shift->then(undef, shift) }
 sub clone {
   my $self  = shift;
   my $clone = $self->new;
-  $clone->ioloop($self->{ioloop}) if $self->{ioloop};
+  my $loop  = $self->ioloop;
+  $clone->ioloop($loop) unless $loop && $loop == Mojo::IOLoop->singleton;
   return $clone;
 }
 
@@ -71,7 +72,7 @@ sub finally { shift->_finally(1, @_) }
 # Not a regular attribute, a weak reference to the default event loop in every promise would slow down all of them
 sub ioloop {
   my $self = shift;
-  return $self->{ioloop} // Mojo::IOLoop->singleton unless @_;
+  return exists $self->{ioloop} ? $self->{ioloop} : Mojo::IOLoop->singleton unless @_;
   weaken($self->{ioloop} = shift);
   return $self;
 }

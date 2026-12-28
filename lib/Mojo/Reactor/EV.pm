@@ -18,6 +18,13 @@ sub again {
 # We have to fall back to Mojo::Reactor::Poll, since EV is unique
 sub new { $EV++ ? Mojo::Reactor::Poll->new : shift->SUPER::new }
 
+sub next_tick {
+  my ($self, $cb) = @_;
+  push @{$self->{next_tick}}, $cb;
+  $self->{next_timer} //= EV::timer(0, 0, sub { $self->_try('Timer', '_next') });
+  return undef;
+}
+
 sub one_tick {
   my $self = shift;
   local $self->{running} = 1 unless $self->{running};
@@ -136,6 +143,13 @@ Restart timer and optionally change the invocation time. Note that this method r
   my $reactor = Mojo::Reactor::EV->new;
 
 Construct a new L<Mojo::Reactor::EV> object.
+
+=head2 next_tick
+
+  my $undef = $reactor->next_tick(sub {...});
+
+Execute callback as soon as possible, but not before returning or other callbacks that have been registered with this
+method, always returns C<undef>.
 
 =head2 one_tick
 

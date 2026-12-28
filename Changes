@@ -1,5 +1,6 @@
 
 9.58  UNRELEASED
+  - Improved performance of Mojo::Promise, promises also no longer get slower the more of them are pending.
 
 9.57  2026-12-27
   - Added EXPERIMENTAL accept, write_chunk_p, write_p and write_sse_p methods to Mojolicious::Controller.

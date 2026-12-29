@@ -65,7 +65,7 @@ sub is_multipart {undef}
 
 sub is_parsing_body { (shift->{state} // '') eq 'body' }
 
-sub is_sse { (shift->headers->content_type // '') eq 'text/event-stream' }
+sub is_sse { !!((shift->headers->content_type // '') =~ m!^text/event-stream\s*(?:;|$)!i) }
 
 sub leftovers { shift->{buffer} }
 

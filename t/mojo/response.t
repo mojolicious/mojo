@@ -822,6 +822,22 @@ subtest 'Parse HTTP 1.1 SSE response (one byte at a time)' => sub {
   }
 };
 
+subtest 'Parse HTTP 1.1 SSE response (different content types)' => sub {
+  my $parse = sub {
+    my $res = Mojo::Message::Response->new;
+    my @events;
+    $res->content->on(sse => sub { push @events, $_[1] });
+    $res->parse(
+      "HTTP/1.1 200 OK\x0d\x0aContent-Type: $_[0]\x0d\x0aContent-Length: 11\x0d\x0a\x0d\x0adata: One\x0a\x0a");
+    return [$res->content->is_sse, scalar @events, $res->body];
+  };
+  is_deeply $parse->($_), [1, 2, ''], "$_ is SSE"
+    for 'text/event-stream; charset=utf-8', 'text/event-stream;charset=UTF-8', 'text/event-stream ; foo=bar',
+    'Text/Event-Stream';
+  is_deeply $parse->($_), ['', 0, "data: One\x0a\x0a"], "$_ is not SSE"
+    for 'text/event-streams', 'text/event-stream-foo', 'text/plain; foo=text/event-stream';
+};
+
 subtest 'Parse HTTP 1.1 gzip compressed SSE response' => sub {
   my $compressed = gzip "data: One\x0a\x0adata: Two\x0a\x0a";
   my $res        = Mojo::Message::Response->new;

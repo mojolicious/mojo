@@ -11,6 +11,12 @@
   - Fixed a bug in Mojo::Message::Request where chunked requests could be sent with a Content-Length header.
   - Fixed a bug in Mojolicious::Command::Author::inflate where templates with variants or formats containing non-word
     characters were written to the public directory.
+  - Fixed a bug in Mojo::Server::Prefork where a hot deployment could fail because the process id file already existed.
+    (dex4er)
+  - Fixed a bug in Mojolicious::Plugin::DefaultHelpers where CGI and PSGI servers never finished partially written
+    responses after an exception. (dex4er)
+  - Fixed a bug in Mojolicious::Routes::Pattern where constraints after successive placeholders could reject valid
+    paths or result in wrong placeholder values. (dex4er)
 
 9.57  2026-12-27
   - Added EXPERIMENTAL accept, write_chunk_p, write_p and write_sse_p methods to Mojolicious::Controller.

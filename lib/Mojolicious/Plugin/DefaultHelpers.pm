@@ -157,12 +157,11 @@ sub _exception {
     return $c;
   }
 
-  # Partially written responses can't be completed anymore (CGI and PSGI servers have no connection to close)
-  if ($tx->res->content->is_dynamic) {
-    $tx->res->content->write('');
-    $tx->res->headers->connection('close');
-    my $id = $tx->connection // '';
-    Mojo::IOLoop->next_tick(sub { shift->remove($id) });
+  # Partially written responses can't be completed anymore
+  my $res = $tx->res;
+  if ($res->content->is_dynamic) {
+    $res->content->write('');
+    $res->headers->connection('close');
   }
 
   return $c->helpers->reply->http_exception($e);

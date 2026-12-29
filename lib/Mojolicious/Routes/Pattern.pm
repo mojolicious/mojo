@@ -135,8 +135,10 @@ sub _compile {
   my $format = $detect ? _compile_format($constraints->{format}, exists $defaults->{format}) : '';
   my $other  = join '|', map { quotemeta _compile_req($_) } values %$types, values %$constraints;
   my @ahead;
-  $regex =~ s!($SUCCESSIVE_RE)(?=((?:$other)?)(?:(/|\\[/.])|\)|$))!
-    _compile_successive($1, $2 && push @ahead, $2 . ($3 // $format))!ge;
+  $regex =~ s{($SUCCESSIVE_RE)(?=((?:$other)?)(?:(/|\\[/.])|\)|$))}{
+    push @ahead, $2 . ($3 // $format) if $2;
+    _compile_successive($1, $2 ? scalar @ahead : undef);
+  }ge;
 
   # Groups used to look ahead have to come last, so they do not change the order of captures
   $regex .= $format;

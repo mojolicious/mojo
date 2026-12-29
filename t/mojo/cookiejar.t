@@ -576,6 +576,13 @@ subtest 'Load cookies from Netscape cookies.txt file' => sub {
     is_deeply $jar->file($cookies->child('missing.txt')->to_string)->load->all, [], 'no cookies';
   };
 
+  subtest 'Windows line endings' => sub {
+    my $tmp  = tempdir;
+    my $file = $tmp->child('windows.txt')->spew("example.com\tFALSE\t/\tFALSE\t0\ta\tb\x0d\x0a");
+    my $jar  = Mojo::UserAgent::CookieJar->new(file => $file->to_string)->load;
+    is $jar->all->[0]->value, 'b', 'right value';
+  };
+
   subtest 'Load file created by curl' => sub {
     my $jar     = Mojo::UserAgent::CookieJar->new;
     my $cookies = $jar->file($cookies->child('curl.txt')->to_string)->load->all;

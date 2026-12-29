@@ -294,6 +294,20 @@ subtest 'Successive placeholders' => sub {
     ok !$pattern->match('/' . '-bar' x 500 . '/'), 'no result';
   };
 
+  subtest 'Constraint with more than one possible match' => sub {
+    my $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b><c>', c => [qw(b bbc)], format => ['html']);
+    is_deeply $pattern->match('/1-2bbc.html', 1), {a => 1, b => 2, c => 'bbc', format => 'html'}, 'right structure';
+    ok !$pattern->match('/1-2bbc.txt', 1), 'no result';
+    $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>-<c>', c => qr/[^.]+/, format => ['html', 'json']);
+    is_deeply $pattern->match('/1-2-3-4.json', 1), {a => '1-2', b => 3, c => 4, format => 'json'}, 'right structure';
+    ok !$pattern->match('/' . '-' x 2000 . '.txt', 1), 'no result';
+  };
+
+  subtest 'Constraint with capture group' => sub {
+    my $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>-<c>', c => qr/(\d)\d*/);
+    is $pattern->match('/1-2-34')->{c}, 34, 'right value';
+  };
+
   subtest 'Optional placeholder' => sub {
     my $pattern = Mojolicious::Routes::Pattern->new('/<a>-<b>')->defaults({b => 'test'});
     is_deeply $pattern->match('/1-2-3', 1), {a => '1-2', b => 3},      'right structure';

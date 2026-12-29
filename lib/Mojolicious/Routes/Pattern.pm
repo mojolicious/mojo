@@ -132,11 +132,15 @@ sub _compile {
   $regex = $block . $regex if $block;
 
   # Successive standard placeholders can only end in one place, so backtracking would be a waste of time
-  my $other = join '|', map { quotemeta _compile_req($_) } values %$types, values %$constraints;
-  $regex =~ s!($SUCCESSIVE_RE)(?=((?:$other)?)(?:(/|\\[/.])|\)|$))!_compile_successive($1, $2, $3)!ge;
+  my $format = $detect ? _compile_format($constraints->{format}, exists $defaults->{format}) : '';
+  my $other  = join '|', map { quotemeta _compile_req($_) } values %$types, values %$constraints;
+  my @ahead;
+  $regex =~ s!($SUCCESSIVE_RE)(?=((?:$other)?)(?:(/|\\[/.])|\)|$))!
+    _compile_successive($1, $2 && push @ahead, $2 . ($3 // $format))!ge;
 
-  # Format
-  $regex .= _compile_format($constraints->{format}, exists $defaults->{format}) if $detect;
+  # Groups used to look ahead have to come last, so they do not change the order of captures
+  $regex .= $format;
+  $regex .= "(?(DEFINE)(?<_ahead$_>$ahead[$_ - 1]))" for 1 .. @ahead;
 
   $self->{compiled} = $self->regex(qr/^$regex/ps)->regex;
 }
@@ -162,11 +166,11 @@ sub _compile_req {
 }
 
 sub _compile_successive {
-  my ($successive, $other, $end) = @_;
+  my ($successive, $ahead) = @_;
 
   # The last placeholder has to be followed by the one of another kind
   my @parts = split /(?=\(\[)/, $successive;
-  $parts[-1] .= '(?=(?:' . substr($other, 1) . ($end // '') . ')' if $other;
+  $parts[-1] .= "(?=(?&_ahead$ahead))" if $ahead;
 
   # Only try to find the end of a placeholder if everything after it can still match
   my ($regex, $rest, $num) = ('', '', 0);
@@ -176,7 +180,8 @@ sub _compile_successive {
     $rest = "(?>$part)$rest";
   }
 
-  return "(?>$regex)";
+  # What follows can be expensive to match, so make sure there is an end at all
+  return ($ahead ? "(?=$rest)" : '') . "(?>$regex)";
 }
 
 sub _tokenize {

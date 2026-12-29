@@ -10,6 +10,7 @@ use Mojo::File qw(curfile path tempdir);
 use Mojo::IOLoop::Server;
 use Mojo::Server::Prefork;
 use Mojo::UserAgent;
+use POSIX ();
 
 subtest 'Manage and clean up PID file' => sub {
   my $prefork = Mojo::Server::Prefork->new;
@@ -55,6 +56,19 @@ subtest 'PID file is a dangling symbolic link' => sub {
   eval { $prefork->ensure_pid_file($$) };
   like $@, qr/Can't create process id file/, 'right error';
   ok !-e $target, 'link has not been followed';
+};
+
+subtest 'PID file created by multiple processes at the same time' => sub {
+  my $dir     = tempdir;
+  my $prefork = Mojo::Server::Prefork->new(cleanup => 0);
+  $prefork->app->log->level('fatal');
+  my @pids;
+  for (1 .. 4) {
+    die "Can't fork: $!" unless defined(my $pid = fork);
+    push @pids, $pid and next if $pid;
+    POSIX::_exit(eval { $prefork->pid_file($dir->child($_))->ensure_pid_file($$) for 1 .. 500; 1 } ? 0 : 1);
+  }
+  is waitpid($_, 0) && $?, 0, 'no error' for @pids;
 };
 
 subtest 'Multiple workers and graceful shutdown' => sub {

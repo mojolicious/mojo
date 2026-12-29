@@ -22,6 +22,12 @@ get '/cookies' => sub {
   $c->render(text => 'nomnomnom');
 };
 
+get '/interrupted' => sub {
+  my $c = shift;
+  $c->write_chunk('Hello');
+  die 'Interrupted';
+};
+
 post '/params' => sub {
   my $c = shift;
   $c->render(json => $c->req->params->to_hash);
@@ -349,6 +355,22 @@ subtest 'Trusted proxies (no REMOTE_ADDR)' => sub {
   is $ENV{MOJO_HELLO}, undef,   'finish event has not been emitted';
   $res->[2]->close;
   is delete $ENV{MOJO_HELLO}, 'world', 'finish event has been emitted';
+};
+
+subtest 'Exception after content has been written' => sub {
+  my $env = {
+    PATH_INFO         => '/interrupted',
+    REQUEST_METHOD    => 'GET',
+    SCRIPT_NAME       => '/',
+    HTTP_HOST         => 'localhost:8080',
+    SERVER_PROTOCOL   => 'HTTP/1.1',
+    'psgi.url_scheme' => 'http',
+    'psgi.input'      => *STDIN
+  };
+  my $res = Mojolicious::Command::psgi->new(app => app)->run->($env);
+  is $res->[0],          500,              'right status';
+  is $res->[2]->getline, "5\x0d\x0aHello", 'right content';
+  is $res->[2]->getline, undef,            'no last chunk';
 };
 
 subtest 'Dot segments' => sub {

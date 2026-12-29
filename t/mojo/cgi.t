@@ -26,6 +26,12 @@ post '/chunked' => sub {
   $c->$cb;
 };
 
+get '/interrupted' => sub {
+  my $c = shift;
+  $c->write_chunk('Hello');
+  die 'Interrupted';
+};
+
 get '/params' => sub {
   my $c = shift;
   $c->inactivity_timeout(60);
@@ -130,6 +136,21 @@ subtest 'Chunked' => sub {
   is $res->code,            200,       'right status';
   is $res->headers->status, '200 OK',  'right "Status" value';
   is $res->body,            '1234567', 'right content';
+};
+
+subtest 'Exception after content has been written' => sub {
+  my $msg = '';
+  local *STDOUT;
+  open STDOUT, '>', \$msg;
+  local %ENV = (
+    PATH_INFO       => '/interrupted',
+    REQUEST_METHOD  => 'GET',
+    SCRIPT_NAME     => '/',
+    HTTP_HOST       => 'localhost:8080',
+    SERVER_PROTOCOL => 'HTTP/1.0'
+  );
+  is(Mojolicious::Command::cgi->new(app => app)->run, 500, 'right status');
+  like $msg, qr/\x0d\x0a\x0d\x0a5\x0d\x0aHello\z/, 'right content without last chunk';
 };
 
 subtest 'Parameters' => sub {

@@ -143,7 +143,7 @@ sub load {
     my $httponly = $line =~ s/^#HttpOnly_// ? 1 : 0;
     next if $line =~ /^#/;
 
-    my @values = split "\t", $line;
+    my @values = split "\t", $line, -1;
     next if @values != 7;
 
     $self->add(Mojo::Cookie::Response->new({

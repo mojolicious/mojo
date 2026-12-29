@@ -711,6 +711,15 @@ subtest 'Save cookies to Netscape cookies.txt file' => sub {
     ok !$cookies->[0]->expires, 'does not expire';
     ok !$cookies->[1],          'no more cookies';
   };
+
+  subtest 'Empty value' => sub {
+    my $file = $tmp->child('empty_value.txt');
+    my $jar  = Mojo::UserAgent::CookieJar->new(file => $file->to_string);
+    $jar->add(Mojo::Cookie::Response->new(domain => 'example.com', path => '/', name => 'a', value => ''))->save;
+    my $cookies = $jar->empty->load->all;
+    is $cookies->[0]->name,  'a', 'right name';
+    is $cookies->[0]->value, '',  'right value';
+  };
 };
 
 subtest 'Stringify cookies in Netscape format' => sub {

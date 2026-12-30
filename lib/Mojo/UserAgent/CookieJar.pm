@@ -3,6 +3,7 @@ use Mojo::Base -base;
 
 use List::Util qw(first reduce sum);
 use Mojo::Cookie::Request;
+use Mojo::Cookie::Response;
 use Mojo::File qw(path tempfile);
 use Mojo::Path;
 use Scalar::Util qw(looks_like_number);

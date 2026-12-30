@@ -634,6 +634,13 @@ subtest 'Load cookies from Netscape cookies.txt file' => sub {
     is $cookies->[5]->httponly,  0, 'not HttpOnly';
     is $cookies->[5]->host_only, 1, 'does not allow subdomains';
   };
+
+  subtest 'Load file without any other modules' => sub {
+    my $code = 'print scalar @{Mojo::UserAgent::CookieJar->new(file => shift)->load->all}';
+    open my $perl, '-|', $^X, (map {"-I$_"} @INC), '-MMojo::UserAgent::CookieJar', '-e', $code,
+      $cookies->child('curl.txt')->to_string;
+    is readline($perl), 6, 'right number of cookies';
+  };
 };
 
 subtest 'Save cookies to Netscape cookies.txt file' => sub {

@@ -17,6 +17,13 @@
     responses after an exception. (dex4er)
   - Fixed a bug in Mojolicious::Routes::Pattern where constraints after successive placeholders could reject valid
     paths or result in wrong placeholder values. (dex4er)
+  - Fixed a bug in Mojo::Content where Server-Sent Events were not recognized if the Content-Type header had parameters
+    or used different capitalization. (dex4er)
+  - Fixed a bug in Mojo::UserAgent::CookieJar where cookies with empty values were not loaded from files. (dex4er)
+  - Fixed a bug in Mojo::UserAgent::CookieJar where cookies could not be loaded from files if Mojo::Cookie::Response had
+    not been loaded first. (dex4er)
+  - Fixed a bug in Mojo::UserAgent::CookieJar where cookies loaded from files with Windows line endings got the wrong
+    value. (dex4er)
 
 9.57  2026-12-27
   - Added EXPERIMENTAL accept, write_chunk_p, write_p and write_sse_p methods to Mojolicious::Controller.

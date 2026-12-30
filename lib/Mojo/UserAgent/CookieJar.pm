@@ -138,7 +138,7 @@ sub load {
   my $file = $self->file;
   return $self unless $file && -r $file;
 
-  for my $line (split "\n", path($file)->slurp) {
+  for my $line (split /\r?\n/, path($file)->slurp) {
 
     # Prefix used by curl for HttpOnly cookies
     my $httponly = $line =~ s/^#HttpOnly_// ? 1 : 0;

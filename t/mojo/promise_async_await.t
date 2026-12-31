@@ -100,6 +100,8 @@ async sub await_then_return_promise {
   return Mojo::Promise->resolve(await Mojo::Promise->$method(0.01, $method));
 }
 
+async sub die_p { die "Died right away\n" }
+
 async sub reject_p {
   await Mojo::Promise->reject('Rejected promise');
 }
@@ -169,6 +171,12 @@ subtest 'Exception handling without "Unhandled rejected promise" warning' => sub
   @warn = ();
   reject_p()->wait;
   like "@warn", qr/Unhandled rejected promise/, 'unhandled promise';
+
+  subtest 'Exception before the first await' => sub {
+    @warn = ();
+    die_p();
+    like "@warn", qr/Unhandled rejected promise: Died right away/, 'unhandled promise';
+  };
 };
 
 subtest 'Runaway exception' => sub {

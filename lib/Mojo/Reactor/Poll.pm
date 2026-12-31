@@ -126,7 +126,7 @@ sub _id {
 sub _next {
   my $self = shift;
   delete $self->{next_timer};
-  while (my $cb = shift @{$self->{next_tick}}) { $self->$cb }
+  while (my $cb = shift @{$self->{next_tick}}) { $self->_try('Next tick', $cb) }
 }
 
 sub _timer {

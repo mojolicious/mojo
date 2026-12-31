@@ -9,9 +9,14 @@ use Scalar::Util qw(blessed weaken);
 use constant DEBUG => $ENV{MOJO_PROMISE_DEBUG} || 0;
 
 sub AWAIT_CHAIN_CANCEL { }
-sub AWAIT_CLONE        { _await('clone', @_) }
-sub AWAIT_DONE         { _settle_await(resolve => @_) }
-sub AWAIT_FAIL         { _settle_await(reject  => @_) }
+
+sub AWAIT_CLONE {
+  my $promise = shift->clone;
+  return $promise->{cycle} = $promise;
+}
+
+sub AWAIT_DONE { _settle_await(resolve => @_) }
+sub AWAIT_FAIL { _settle_await(reject  => @_) }
 
 sub AWAIT_GET {
   my $self    = shift;
@@ -29,8 +34,8 @@ sub AWAIT_IS_READY {
   return !!$self->{results} && !@{$self->{resolve}} && !@{$self->{reject}};
 }
 
-sub AWAIT_NEW_DONE { _await('resolve', @_) }
-sub AWAIT_NEW_FAIL { _await('reject',  @_) }
+sub AWAIT_NEW_DONE { shift->resolve(@_) }
+sub AWAIT_NEW_FAIL { shift->reject(@_) }
 
 sub AWAIT_ON_CANCEL { }
 
@@ -189,13 +194,6 @@ sub _all {
   }
 
   return $all;
-}
-
-sub _await {
-  my ($method, $class) = (shift, shift);
-  my $promise = $class->$method(@_);
-  $promise->{cycle} = $promise;
-  return $promise;
 }
 
 sub _defer {

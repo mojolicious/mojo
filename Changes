@@ -6,6 +6,10 @@
     method in Mojolicious::Controller, requests that render templates are up to 9% faster.
   - Fixed a security issue in Mojolicious::Static where the source of templates with formats containing non-word
     characters from the DATA section was served as static files. (CVE-2026-161323)
+  - Fixed a bug in Mojo::Reactor::Poll and Mojo::Reactor::EV where an exception in a next_tick callback could prevent
+    other callbacks from running.
+  - Fixed a memory leak in Mojo::Promise with async/await, where the promises of async functions that never had to wait
+    were not freed if nobody used them, and unhandled exceptions were not reported.
   - Fixed a bug in Mojo::Message::Request where generating the headers of a request that was still being received could
     cause its content to be handled as another request.
   - Fixed a bug in Mojo::Message::Request where chunked requests could be sent with a Content-Length header.

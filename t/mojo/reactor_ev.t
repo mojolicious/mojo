@@ -167,6 +167,17 @@ subtest 'Ordered next_tick' => sub {
   }
   $reactor->start;
   is_deeply $result, [1 .. 10], 'right result';
+
+  subtest 'Exception' => sub {
+    my $result = [];
+    my $cb     = $reactor->on(error => sub { push @$result, pop });
+    $reactor->next_tick(sub { die "works!\n" });
+    $reactor->next_tick(sub { push @$result, 'still running'; shift->stop });
+    $reactor->start;
+    like $result->[0], qr/works!/, 'right error';
+    is $result->[1], 'still running', 'right result';
+    $reactor->unsubscribe(error => $cb);
+  };
 };
 
 subtest 'Reset while watchers are active' => sub {

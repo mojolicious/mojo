@@ -471,7 +471,7 @@ A final C<myapp.pl> prototype passing all of the tests above could look like thi
 
   @@ index.html.ep
   % layout 'default';
-  %= form_for index => begin
+  %= form_for index => (method => 'POST') => begin
     % if (param 'user') {
       <b>Wrong name or password, please try again.</b><br>
     % }

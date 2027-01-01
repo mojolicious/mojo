@@ -29,6 +29,7 @@
   - Fixed a bug in Mojo::UserAgent::CookieJar where cookies loaded from files with Windows line endings got the wrong
     value. (dex4er)
   - Fixed network_contains example in documentation of Mojo::Util. (rafixbo)
+  - Fixed login form examples in documentation to not send passwords in the URL.
 
 9.57  2026-12-27
   - Added EXPERIMENTAL accept, write_chunk_p, write_p and write_sse_p methods to Mojolicious::Controller.
